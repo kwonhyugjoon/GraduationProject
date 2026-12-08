@@ -70,6 +70,8 @@ void ATyrannoPursuer::OnConstruction(const FTransform& Transform)
 void ATyrannoPursuer::BeginPlay()
 {
     Super::BeginPlay();
+    // Preserve the single-player demonstration; artifact AI is excluded from phase one.
+    if (GetNetMode() != NM_Standalone) { SetActorTickEnabled(false); return; }
     if (!FossilMesh || !Idle || !Walk || !Run || PatrolPoints.IsEmpty())
     {
         UE_LOG(LogTemp, Error, TEXT("Tyranno needs its mesh, locomotion clips and patrol points."));

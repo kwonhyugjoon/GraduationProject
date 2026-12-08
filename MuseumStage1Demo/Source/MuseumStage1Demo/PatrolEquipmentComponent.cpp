@@ -50,6 +50,7 @@ void UPatrolEquipmentComponent::BeginPlay()
     Super::BeginPlay();
     Character = Cast<ACharacter>(GetOwner());
     if (!Character) return;
+    if (GetNetMode() == NM_DedicatedServer) { SetComponentTickEnabled(false); return; }
     Camera = Character->FindComponentByClass<UCameraComponent>();
     TArray<USkeletalMeshComponent*> Meshes;
     Character->GetComponents(Meshes);
@@ -240,8 +241,13 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
         if (HandSlot == 2) ToggleManualReading();
         else ToggleFlashlight();
     }
-    bSprinting = PC->IsInputKeyDown(EKeys::LeftShift);
-    Character->GetCharacterMovement()->MaxWalkSpeed = bSprinting ? SprintSpeed : WalkSpeed;
+    // The network character's movement component owns speed and prediction.
+    // Preserve the original single-player Blueprint behavior.
+    if (GetNetMode() == NM_Standalone)
+    {
+        bSprinting = PC->IsInputKeyDown(EKeys::LeftShift);
+        Character->GetCharacterMovement()->MaxWalkSpeed = bSprinting ? SprintSpeed : WalkSpeed;
+    }
     const float EquipmentDeltaTime = UpdateManualReading(DeltaTime);
     if (ManualReadProgress == 0.f) UpdateEquipmentTransition(EquipmentDeltaTime);
     UpdateEquipmentView(DeltaTime);

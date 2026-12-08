@@ -25,6 +25,8 @@ APresentationBone::APresentationBone()
 void APresentationBone::BeginPlay()
 {
     Super::BeginPlay();
+    // This presentation-only objective is intentionally outside phase-one multiplayer.
+    if (GetNetMode() != NM_Standalone) { SetActorTickEnabled(false); SetActorHiddenInGame(true); return; }
     if (UGameViewportClient* Viewport = GetGameInstance()->GetGameViewportClient())
     {
         SAssignNew(ObjectiveOverlay, SOverlay)
