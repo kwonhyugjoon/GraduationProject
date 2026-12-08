@@ -88,9 +88,11 @@ void UPatrolEquipmentComponent::BeginPlay()
     FlashlightBeam = NewObject<USpotLightComponent>(Character, TEXT("PatrolFlashlightBeam"));
     FlashlightBeam->SetupAttachment(Camera);
     FlashlightBeam->SetIntensityUnits(ELightUnits::Candelas);
-    FlashlightBeam->SetIntensity(3500.f);
+    FlashlightBeam->SetIntensity(2850.f);
+    FlashlightBeam->SetSpecularScale(.40f);
+    FlashlightBeam->SetSoftSourceRadius(12.f);
     FlashlightBeam->SetAttenuationRadius(2200.f);
-    FlashlightBeam->SetInnerConeAngle(16.f);
+    FlashlightBeam->SetInnerConeAngle(13.f);
     FlashlightBeam->SetOuterConeAngle(28.f);
     FlashlightBeam->SetLightColor(FLinearColor(1.f, .94f, .80f));
     FlashlightBeam->SetCastShadows(true);

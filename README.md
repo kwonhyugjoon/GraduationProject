@@ -1,6 +1,6 @@
 # GraduationProject
 
-졸업작품 전체를 관리하는 팀 공유 저장소입니다. 현재는 1스테이지 이동 데모와 최신 순찰자 모델 원본을 포함합니다.
+졸업작품 전체를 관리하는 팀 공유 저장소입니다. 현재는 1스테이지 발표용 프로토타입과 순찰자 모델 원본을 포함합니다.
 
 초기 버전: **AI를 사용한 1차 데모 — 1스테이지 맵과 맵 이동만 구현**
 
@@ -34,15 +34,16 @@ GraduationProject/
 | WASD / 마우스 | 이동 / 시점 |
 | Space / Shift 유지 | 점프 / 달리기 |
 | 1 / 2 / 3 | 손전등 / 인수인계 노트 / 맨손 |
-| 마우스 좌클릭 | 손전등을 든 상태에서 켜기·끄기 |
+| 마우스 좌클릭 | 손전등 사용 또는 업무지침서 열기 |
+| E | 시연용 작은 뼈 줍기 및 티라노 전시대에 반환 |
 
 손전등은 처음에 켜진 상태이며 장비를 바꿔도 스위치 상태를 기억합니다. 야간 조명은 손전등을 사용하는 순찰에 맞춰 낮췄습니다.
 
-현재 공유본에는 티라노와 기획서·맵 이미지를 포함하지 않습니다. 이 Windows 데모에서는 로컬 보안 토큰을 자동 생성하는 AndroidFileServer를 비활성화하고 관련 개인 설정을 제외했습니다.
+발표용 프로토타입에는 티라노 순회와 추격, 작은 뼈 찾기와 반환이 들어 있습니다.
 
 ## 작업 위치
 
-`MuseumStage1Demo/Content/Stage1/Maps/L_MuseumStage1.umap`이 현재 맵입니다. 공용 캐릭터 원본은 `Assets/Player/night_patrol_v15/`에서 편집합니다.
+발표용 기본 맵은 `MuseumStage1Demo/Content/Redesign/Maps/L_GrandMuseum.umap`입니다. [프로토타입 안내](MuseumStage1Demo/README.md)에서 시연 순서와 조작법을 확인할 수 있습니다. 공용 캐릭터 원본은 `Assets/Player/night_patrol_v15/`에서 편집합니다.
 
 실행 데모를 만들 때는 언리얼에서 패키징하고 출력 폴더를 `MuseumStage1Demo/Build/PlayableDemo/`로 지정합니다.
 

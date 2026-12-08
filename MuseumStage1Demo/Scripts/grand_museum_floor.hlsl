@@ -1,0 +1,22 @@
+// Metre-scale stone pattern continuous across both floors and their slab seams.
+float2 p = WorldPos.xy;
+float2 uv = p / 122.0;
+float2 tileID = floor(uv);
+float2 tileUV = frac(uv);
+float joint = min(min(tileUV.x, 1.0 - tileUV.x), min(tileUV.y, 1.0 - tileUV.y));
+float aa = max(fwidth(uv.x), fwidth(uv.y));
+float marble = smoothstep(.006 - aa*.5, .014 + aa*.5, joint);
+float grade = frac(sin(dot(tileID, float2(97.15, 279.31))) * 19756.732);
+float veins = pow(.5 + .5 * sin(p.x*.061+p.y*.014+sin(p.x*.019-p.y*.016)*1.6), 13.0);
+float3 color = lerp(float3(.235,.228,.205), float3(.355,.343,.302), grade);
+color += veins * .033;
+float hallFrame = min(abs(abs(p.x)-1040.0), abs(p.y+1460.0));
+float inlay = 1.0 - smoothstep(7.5, 12.0, hallFrame);
+inlay *= step(-2020.0,p.y) * step(p.y,1620.0) * step(abs(p.x),1460.0);
+float ringDistance = abs(length((p-float2(380.0,330.0)) * float2(1.0,1.08))-308.0);
+float ring = (1.0 - smoothstep(2.0,5.2,ringDistance)) * step(WorldPos.z,20.0);
+color = lerp(color,float3(.085,.104,.111),inlay*.82);
+color = lerp(color,float3(.35,.236,.108),ring*.74);
+color = lerp(float3(.105,.101,.092),color,marble);
+float upward = smoothstep(.30,.86,Normal.z);
+return float4(lerp(float3(.21,.185,.156),color,upward),lerp(.84,.59+grade*.06,upward));

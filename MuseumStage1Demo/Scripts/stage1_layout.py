@@ -2,7 +2,7 @@
 import math
 from collections import defaultdict
 
-def make_layout():
+def make_layout(prototype=False):
     groups=defaultdict(list)
     lights=[];signs=[]
     def shape(mesh,mat,p,size,rot=(0,0,0),solid=False):
@@ -68,23 +68,24 @@ def make_layout():
         box('brass',(x+width*.31,y-13,z+123),(8,6,42),solid=False)
         sphere('red',(x+width/2+28,y-25,z+158),(10,7,14))
         plaque(x,y-9,z+205,text,-90,18,width=width-40,height=38)
-    def room(name,x0,x1,y0,y1,entry='south'):
+    def room(name,x0,x1,y0,y1,entry='south',shortcut=None):
         width=x1-x0;depth=y1-y0;cx=(x0+x1)/2;cy=(y0+y1)/2
         # The parquet lives in the material; a room has one continuous floor surface.
         box('room_floor',(cx,cy,1.75),(width,depth,3.5),solid=False)
-        door_width=280
         for side,axis,fixed,lo,hi in [('west','y',x0,y0,y1),('east','y',x1,y0,y1),
                                      ('south','x',y0,x0,x1),('north','x',y1,x0,x1)]:
+            door_width = 135 if side == shortcut else 320 if prototype else 280
+            has_entry = side == entry or side == shortcut
             middle=(lo+hi)/2
             # Full horizontal runs and shortened vertical runs meet at butt joints.
             for mat,z,h,d in [('stone',140,280,28),('stone_dark',28,55,36),('brass',262,20,36)]:
                 a0,b0=(lo-d/2,hi+d/2) if axis=='x' else (lo+d/2,hi-d/2)
                 opening=door_width if mat=='stone' else door_width-.6
-                spans=[(a0,middle-opening/2),(middle+opening/2,b0)] if side==entry else [(a0,b0)]
+                spans=[(a0,middle-opening/2),(middle+opening/2,b0)] if has_entry else [(a0,b0)]
                 for a,b in spans:
                     x,y=((a+b)/2,fixed) if axis=='x' else (fixed,(a+b)/2)
                     box(mat,(x,y,z),(b-a,d,h) if axis=='x' else (d,b-a,h))
-            if side==entry:
+            if has_entry:
                 x,y=(middle,fixed) if axis=='x' else (fixed,middle)
                 box('stone',(x,y,263),(door_width,28,34) if axis=='x' else (28,door_width,34))
         if entry=='west':plaque(x0-14,cy,263,name,180,17,220,30)
@@ -190,9 +191,14 @@ def make_layout():
             sphere('lamp',(x,y,z+145),(35,35,45))
             lights.append({'p':[x,y,z+160],'power':280,'radius':550,'color':[255,185,108]})
     # Three roofless exhibition rooms on the ground floor.
-    room('GALLERY A',-2390,-850,250,1250,entry='east')
-    room('GALLERY B',-2390,-850,-1250,-250,entry='east')
-    room('GALLERY C',950,2100,-1410,1410,entry='west')
+    if prototype:
+        room('PTEROSAUR GALLERY',-2155,-940,375,1230,entry='east',shortcut='west')
+        room('LION GALLERY',-2155,-940,-1230,-375,entry='east',shortcut='west')
+        room('EARLY HUMANS',1190,2100,-1410,1410,entry='west')
+    else:
+        room('GALLERY A',-2390,-850,250,1250,entry='east')
+        room('GALLERY B',-2390,-850,-1250,-250,entry='east')
+        room('GALLERY C',950,2100,-1410,1410,entry='west')
     # Closed future-stage entrances sit in real openings at the side-wall centres.
     for side,stage in [(-1,2),(1,3)]:
         x=-3000 if side<0 else 2500;face=0 if side<0 else 180
@@ -237,26 +243,33 @@ def make_layout():
         box('lamp',(x,y,410),(55,24,6),solid=False)
         lights.append({'p':[x,y,310],'power':120,'radius':450,'color':[143,170,190]})
     # Empty central display platform reserved for the separately authored fossil.
-    shape('Cylinder','stone_dark',(0,0,35),(720,620,70),solid=True)
-    shape('Cylinder','wood',(0,0,73),(670,570,10))
-    for i in range(40):
-        t0=math.tau*i/40;t1=math.tau*(i+1)/40
-        a=(360*math.cos(t0),310*math.sin(t0),0);b=(360*math.cos(t1),310*math.sin(t1),0)
-        beam('brass',(a[0],a[1],104),(b[0],b[1],104),3,True)
-        cylinder('brass',(a[0],a[1],70),3,68,True)
+    if prototype:
+        # Move the fossil plinth out of the south atrium's running turn.
+        shape('Cylinder','stone_dark',(-380,330,24),(510,450,48),solid=True)
+        shape('Cylinder','wood',(-380,330,50),(482,422,4))
+        plaque(-380,105,25,'FOSSIL HALL',-90,13,175,27)
+    else:
+        shape('Cylinder','stone_dark',(0,0,35),(720,620,70),solid=True)
+        shape('Cylinder','wood',(0,0,73),(670,570,10))
+        for i in range(40):
+            t0=math.tau*i/40;t1=math.tau*(i+1)/40
+            a=(360*math.cos(t0),310*math.sin(t0),0);b=(360*math.cos(t1),310*math.sin(t1),0)
+            beam('brass',(a[0],a[1],104),(b[0],b[1],104),3,True)
+            cylinder('brass',(a[0],a[1],70),3,68,True)
     # Reception island, benches and plants maintain clear visitor routes.
-    cylinder('stone_dark',(0,-950,20),155,40,True)
-    cylinder('wood_dark',(0,-950,72),146,100,True)
-    cylinder('brass',(0,-950,124),153,10)
-    cylinder('linen',(0,-950,131),138,5)
-    plaque(0,-1103,91,'NIGHT WATCH',-90,18,180,38)
-    # A single stationary v15 preview stands beside reception, clear of the left loop.
-    cylinder('stone_dark',(340,-650,8),90,16,True)
-    cylinder('brass',(340,-650,17),91,2)
-    plaque(340,-740,9,'PATROL MODEL',-90,7,105,14)
-    lights.append({'p':[340,-850,230],'power':650,'radius':360,'color':[255,220,182]})
-    lights.append({'p':[340,-450,210],'power':400,'radius':320,'color':[217,228,255]})
-    lights.append({'p':[530,-650,200],'power':150,'radius':300,'color':[255,220,182]})
+    rx,ry=(835,-1495) if prototype else (0,-950)
+    cylinder('stone_dark',(rx,ry,20),155,40,True)
+    cylinder('wood_dark',(rx,ry,72),146,100,True)
+    cylinder('brass',(rx,ry,124),153,10)
+    cylinder('linen',(rx,ry,131),138,5)
+    plaque(rx,ry-153,91,'NIGHT WATCH',-90,18,180,38)
+    px,py=(590,-1190) if prototype else (340,-650)
+    cylinder('stone_dark',(px,py,8),90,16,True)
+    cylinder('brass',(px,py,17),91,2)
+    plaque(px,py-90,9,'UNIFORM / C' if prototype else 'PATROL MODEL',-90,7,105,14)
+    lights.append({'p':[px,py-200,230],'power':1100 if prototype else 650,'radius':430,'color':[255,220,182]})
+    lights.append({'p':[px,py+200,210],'power':570 if prototype else 400,'radius':350,'color':[217,228,255]})
+    lights.append({'p':[px+190,py,200],'power':320 if prototype else 150,'radius':300,'color':[255,220,182]})
     for x,y,yaw in [(-2905,-1100,90),(-2905,0,90),(-2905,1100,90),(-2905,-800,90),(550,-1690,0),(-2905,800,90)]:bench(x,y,yaw)
     for p in [(-2910,-1250),(-2910,1250),(500,-1480),(-2910,-450),(-2910,450)]:plant(*p)
     for x in [-2500,-1500,-500,500,1500]:

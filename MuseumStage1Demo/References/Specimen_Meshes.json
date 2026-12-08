@@ -1,0 +1,101 @@
+[
+  {
+    "asset": "SM_DemoPottery",
+    "triangles": 876,
+    "dimensions_m": [
+      0.58,
+      0.58,
+      0.633
+    ]
+  },
+  {
+    "asset": "SM_DemoFlintTools",
+    "triangles": 80,
+    "dimensions_m": [
+      1.31,
+      0.7,
+      0.142
+    ]
+  },
+  {
+    "asset": "SM_DemoHorn",
+    "triangles": 684,
+    "dimensions_m": [
+      1.26,
+      0.72,
+      0.4536
+    ]
+  },
+  {
+    "asset": "SM_DemoTracks",
+    "triangles": 924,
+    "dimensions_m": [
+      1.31,
+      0.71,
+      0.129
+    ]
+  },
+  {
+    "asset": "SM_DemoWing",
+    "triangles": 1380,
+    "dimensions_m": [
+      3.65,
+      1.31,
+      0.349
+    ]
+  },
+  {
+    "asset": "SM_DemoEggs",
+    "triangles": 1208,
+    "dimensions_m": [
+      1.3,
+      0.74,
+      0.63
+    ]
+  },
+  {
+    "asset": "SM_DemoFeather",
+    "triangles": 748,
+    "dimensions_m": [
+      1.41,
+      0.78,
+      0.153
+    ]
+  },
+  {
+    "asset": "SM_DemoStrata",
+    "triangles": 340,
+    "dimensions_m": [
+      1.28,
+      0.74,
+      0.43
+    ]
+  },
+  {
+    "asset": "SM_DemoSmallBone",
+    "triangles": 468,
+    "dimensions_m": [
+      0.3973,
+      0.1352,
+      0.108
+    ]
+  },
+  {
+    "asset": "SM_DemoSoftBlock",
+    "triangles": 188,
+    "dimensions_m": [
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  {
+    "asset": "SM_DemoArchPanel",
+    "triangles": 56,
+    "dimensions_m": [
+      1.0,
+      1.0,
+      1.0
+    ]
+  }
+]
