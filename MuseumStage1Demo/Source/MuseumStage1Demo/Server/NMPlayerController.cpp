@@ -213,6 +213,7 @@ void ANMPlayerController::Tick(float DeltaSeconds)
         ServerProbeResult(0, true);
         UE_LOG(LogMuseumServer, Log, TEXT("PROBE_CLIENT_READY"));
     }
+    if (FParse::Param(FCommandLine::Get(), TEXT("NMEquipmentTest"))) { TickEquipmentObservation(); return; }
     if (GetWorld()->GetTimeSeconds() < ProbeMoveUntil)
     {
         PawnCharacter->AddMovementInput(FVector(1, 0, 0));

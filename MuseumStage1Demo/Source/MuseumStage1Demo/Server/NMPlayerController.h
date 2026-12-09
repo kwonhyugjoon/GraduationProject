@@ -8,6 +8,7 @@ class ANMInteractable;
 class SEditableTextBox;
 class STextBlock;
 class SWidget;
+class ACameraActor;
 
 USTRUCT()
 struct FNMChatMessage
@@ -45,6 +46,7 @@ public:
     // Only acts in a non-Shipping, explicitly opted-in network test process.
     UFUNCTION(Client, Reliable) void ClientProbe(int32 Command, ANMInteractable* Target);
     UFUNCTION(Server, Reliable) void ServerProbeResult(int32 Command, bool bPassed);
+    UFUNCTION(Client, Reliable) void ClientEquipmentProbe(int32 Command);
     bool bProbeReady = false;
     TMap<int32, bool> ProbeResults;
     int32 AcceptedChatCount = 0;
@@ -65,4 +67,10 @@ private:
     int32 ProbeMoveMode = 0;
     TMap<TWeakObjectPtr<AActor>, FVector> ProbeFootPositions;
     TMap<TWeakObjectPtr<AActor>, uint8> ProbeMovementObservations;
+    void TickEquipmentObservation();
+    TSet<TWeakObjectPtr<AActor>> EquipmentInterpolationSeen;
+    TWeakObjectPtr<ACameraActor> EquipmentTestCamera;
+    TMap<TWeakObjectPtr<AActor>, FVector> EquipmentLevelHands;
+    TMap<TWeakObjectPtr<AActor>, FQuat> EquipmentLevelHeads;
+    double EquipmentMoveUntil = 0;
 };

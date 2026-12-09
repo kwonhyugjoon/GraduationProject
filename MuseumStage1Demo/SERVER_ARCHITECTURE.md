@@ -3,7 +3,7 @@
 ## 기존 프로젝트 분석
 
 - Git 루트는 상위 `GraduationProject`이며 초기 HEAD는 `prototype/museum-presentation`의 `26b69e0`이었다. 작업 트리는 깨끗했다. 기존 `main`, `Server`, 백업 브랜치는 그대로 보존했다.
-- 런타임 모듈은 `Source/MuseumStage1Demo` 하나이다. 기존 C++은 PatrolEquipment/PatrolAppearance, Slate 장비 HUD·업무지침서, PresentationBone, TyrannoPursuer와 에디터 입력 검사로 구성되어 있었다.
+- 분석 당시 런타임 모듈은 `Source/MuseumStage1Demo` 하나였다. 기존 C++은 PatrolEquipment/PatrolAppearance, Slate 장비 HUD·업무지침서, PresentationBone, TyrannoPursuer와 에디터 입력 검사로 구성되어 있었다. 상체 보완에서 에셋 생성·읽기 전용 진단을 위한 Editor 모듈 하나만 추가했다.
 - 기존 캐릭터는 Epic ThirdPerson BP에서 파생/복제한 `BP_Stage1_FirstPerson`, `BP_NightMuseumPatrol`이다. Patrol의 1인칭/전신 메시와 `ABP_PatrolLocomotion`을 사용한다. 맵 `L_GrandMuseum`은 `BP_NightMuseumMode`를 직접 지정한다.
 - 기존 걷기/점프는 ACharacter 기반이다. PatrolEquipment는 로컬 Shift 키를 매 프레임 읽어 MaxWalkSpeed를 바꾸므로 서버 예측 상태로 쓰기에 부적합했다.
 - 기존 PresentationBone은 첫 PlayerController의 E키로 로컬 상태만 변경한다. TyrannoPursuer도 단일 플레이어 시연이다. 재사용 가능한 네트워크 문·셔터/아이템 구조와 채팅은 없었다.
@@ -23,6 +23,8 @@
 | ANMPlayerController | 자신이 소유한 RPC 입구, 요청 빈도 제한, 채팅 정책·Client RPC·Slate UI |
 | NMNetworkProbe.cpp | 명시적 개발 테스트의 서버 시나리오 진행, 원격 관측 결과 검사 |
 | NMServerTests.cpp | 실제 UE Automation 테스트 |
+| UPatrolEquipmentAnimInstance | 기존 이동 입력 자세 뒤에서 팔 IK·상체 조준·장착 가중치를 계산하는 클라이언트 후처리 |
+| NMEquipmentAssetsCommandlet (Editor 모듈) | 새 후처리 BP 생성 및 Unreal 반입 손 정점/역 바인드 행렬의 읽기 전용 그립 실측 |
 
 기본 GameState와 PlayerState의 플레이어 목록·식별자·이름 복제를 사용한다. 불필요한 별도 PlayerState/서비스 계층/외부 서버를 추가하지 않았다.
 
@@ -101,7 +103,68 @@ cook된 전체 배포 폴더를 보존한다. exe 하나만 복사하지 않는�
 - 대기실/승패는 GameMode·GameState에, 인증/플랫폼 통합은 별도 향후 작업에 추가한다. 현재 접속 중 3명 구조에 로그인·영속성 의미를 부여하지 않는다.
 - 테스트용 RPC는 비 Shipping 및 `-NMNetTest` 실행에서만 동작한다. 일반 서버에서 이 옵션을 사용하지 않는다.
 
-## 참고
+## 장착 장비·손전등 동기화 추가
+
+기존 `UPatrolEquipmentComponent`를 확장했다. 별도 장비 Actor나 매 프레임 조준 RPC를 추가하지 않았다. 소유자의 기존 1인칭 모델·벽 회피·장비 전환·업무지침서 읽기·HUD는 유지한다.
+
+| 데이터/객체 | 역할 |
+| --- | --- |
+| FPatrolEquipmentState | 서버 권한 슬롯, 저장된 ON/OFF 선호, 요청 확인 번호. 컴포넌트 RepNotify로 현재 상태 복제 |
+| ServerRequestEquipment | 소유한 캐릭터의 장비 변경 요청. 서버 정의 슬롯 검증, 버킷 용량 8/초당 8회 회복 제한 |
+| ClientCorrectEquipment | 거절된 요청의 소유자 예측을 서버 상태로 되돌림 |
+| FPatrolWorldItem / WorldItems | 서버 측 장비 정의. 3인칭 메시 soft reference, 손 본/소켓 이름, 부착 오프셋, 조명 유무 |
+| PatrolWorldGrip / PatrolWorldItem | 기존 CharacterMesh0의 hand_r 본/소켓에 부착한 클라이언트 표시 객체 |
+| PatrolWorldBeam | 원격 플레이어의 실제 환경을 비추는 동적 SpotLight |
+
+소유자는 키 입력 즉시 기존 장비 전환과 HUD를 예측 갱신한다. 확인 번호를 비교해 이전 서버 응답이 더 최근의 입력을 되돌리지 않게 한다. 서버가 슬롯/빈도 검증을 거절하면 확인 응답으로 소유자도 복구한다. 클라이언트가 에셋 경로·조명 세기·소켓·월드 위치를 제출하지 않는다.
+
+원격 조준은 이미 CharacterMovement/APawn이 복제하는 Yaw와 RemoteViewPitch16을 `GetBaseAimRotation()`으로 읽는다. `UPatrolEquipmentAnimInstance`가 피치(-89.9~89.9도), 몸체 기준 상대 Yaw(-60~60도)를 제한하고 보간 속도 16으로 조준 값을 갱신한다. 머리·상체 회전에 사용하는 피치만 ±65도로 제한해 과도한 접힘을 막으며 손전등은 전체 시선 범위를 따른다. 원래 손전등의 +10도 광축 오프셋을 유지한다. 메시와 광원은 IK로 보정한 손을 그대로 따르며 손과 독립적인 절대 회전을 사용하지 않는다. 시야에서 렌즈까지 sweep하여 벽 안에서 빛이 시작하지 않게 한다.
+
+소유자의 3인칭 메시·조명은 끄고 기존 1인칭 조명만 사용한다. 원격 캐릭터의 1인칭 조명은 끈다. 원격 메시에는 OwnerNoSee도 설정하여 중복 표시를 막는다. 지침서/빈손으로 바꾸면 손전등 조명을 끄며, ON/OFF 선호는 보관했다가 손전등을 다시 장착할 때 적용한다. 늦은 접속도 현재 RepNotify 상태를 받는다.
+
+Dedicated Server는 장비용 메시·Grip·SpotLight·PointLight를 만들지 않고 장비 Tick을 끈다. 전신/1인칭 Skeletal Mesh도 bPauseAnims=true 및 컴포넌트 Tick 중지로 뼈 계산을 하지 않는다. 기존 이동 클립은 root motion을 사용하지 않으며 이동/충돌/상호작용/내려놓기는 캡슐 기준으로 처리한다. 서버의 상태 복제/RPC는 계속 작동하고 서버에서 3인칭 soft prop을 LoadSynchronous하지 않는다. 향후 서버 root motion 또는 뼈 기반 타격 판정을 추가한다면 필요한 본 계산만 별도 정책으로 다시 활성화해야 한다.
+
+원래 손전등/지침서 View 메시에는 손·소매가 합쳐져 있다. 원본 Blend/FBX/uasset은 유지하고 `Assets/Player/PatrolEquipment/export_world_props.py`로 손·소매 면을 제거한 파생 모델만 `World/`에 생성한다. 새 에셋은 `/Game/Server/Equipment/SM_PatrolFlashlightWorld`, `SM_PatrolNotebookWorld`이며 기존 재질과 기존 Patrol locomotion AnimBP를 사용한다. 소켓은 기존 hand_r 부착 지점을 사용하며 기존 Skeleton/BP/맵은 수정하지 않는다.
+
+### 상체 후처리와 손 부착
+
+- 원본 `ABP_PatrolLocomotion`은 계속 정지·걷기·달리기·점프를 계산한다. 새 `/Game/Server/Equipment/ABP_PatrolEquipmentPose`의 Input Pose가 그 결과를 받는다. C++ 부모 `UPatrolEquipmentAnimInstance`의 proxy가 상체만 후처리한다. 기존 Skeleton과 이동 BP의 그래프를 덮어쓰지 않는다.
+- `AnimationCore::SolveTwoBoneIK`로 upperarm → lowerarm → hand 체인을 풀고, 척추 3개·목·머리에 작은 조준 회전을 분배한다. 기존 클립에 상체 가중치를 뼈별로 혼합하는 구조다. 별도의 Aim Offset 클립·Control Rig·FABRIK는 필요하지 않아 추가하지 않았다. 로컬은 `GetControlRotation`, 원격은 `GetBaseAimRotation`을 읽어 관찰 카메라와 입력 조준을 구분한다.
+- 손전등은 오른팔, 지침서는 두 팔에 서로 다른 목표와 손목 방향을 사용한다. 장착 가중치는 속도 10으로 보간하고 빈손은 원본 자세로 복귀한다. pelvis/root/다리의 로컬 Transform은 입력 이동 자세 그대로 유지한다.
+- FBX 반입으로 Blender의 본 로컬 Y 부호가 바뀌므로, **Unreal 반입 후** 손 정점을 해당 손의 역 바인드 행렬로 변환해 중심을 실측했다. 오른손 (.311129, -9.588279, -1.501423) cm, 왼손 (-.197142, -9.156408, -1.816034) cm를 사용한다. `NMEquipmentAssets -AuditGrip`의 `Saved/EquipmentNetwork/unreal-hand-grip.json`에서 재현한다. 손전등 +X 광축과 실제 손의 회전이 일치한다. 조명 방향을 별도로 보간하지 않으므로 손·소품·빛의 시간차가 생기지 않는다. 이 리그에는 손가락 본이 없어 손가락 개별 파지 애니메이션은 추가하지 않는다.
+- `FPatrolWorldItem.CarryPose`는 None/Flashlight/Notebook 중 자세를 선택한다. 향후 아이템은 메시·GripOffset과 함께 한손/양손 자세를 지정한다. 지침서 왼손 목표는 오른손에 부착된 책의 반대쪽 가장자리에서 계산한다. 새 리깅은 팔/척추 본 이름과 손목 축에 맞춘 별도 보정이 필요하다.
+- UObject와 네트워크 상태는 game-thread `PreUpdate`에서 읽어 값으로 복사한다. 병렬 `Evaluate`에서는 입력 자세와 복사한 값만 사용한다. Dedicated Server에는 후처리 AnimInstance를 설치하지 않는다.
+- Editor 전용 `MuseumStage1DemoEditor` 모듈의 `NMEquipmentAssets` commandlet은 새 후처리 BP를 생성한다. Game/Server 빌드에 UnrealEd/AnimGraph 의존성이 들어가지 않는다. 이미 존재하는 BP는 재실행해도 덮어쓰지 않는다.
+
+```powershell
+& "$UE/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" ./MuseumStage1Demo.uproject -run=NMEquipmentAssets -NullRHI -unattended -nosound
+python ./Scripts/Server/run_network_suite.py --equipment --render-all --port 18778 --timeout 240
+```
+
+### 광원·그림자
+
+3인칭 본체와 장비는 CastShadow/CastHiddenShadow를 사용해 소유자에게 숨겨진 경우에도 한 벌의 올바른 월드 그림자를 만든다. headless 1인칭 몸체와 손이 합쳐진 View 소품은 CastShadow=false이므로 그림자가 중복되지 않는다. 소유자는 기존 1인칭 소품을 보며 빈손 슬롯은 3인칭 StaticMesh 자체를 비워 숨긴 장비 그림자가 남지 않게 한다. 슬롯별 활성 SpotLight는 로컬 1개 또는 원격 1개다. 손 채움 PointLight는 조명 채널 1만 비추며 환경 조준광을 중복하지 않는다.
+
+기존 원격 광원은 렌즈 앞면(+17.4 cm)과 동일 위치에서 시작했고, 내려간 손목 위치에 조준 방향만 적용했다. 광원을 렌즈보다 1.5 cm 앞(+18.9 cm)으로 옮겨 불투명 렌즈/케이싱과 겹치지 않게 하고, 팔과 함께 이동하도록 수정했다. source radius 1.5 cm, shadow bias .35/slope .5를 사용한다. 몸체와 소품 그림자는 유지하며 기존 박물관 조명은 수정하지 않는다. 실제 그림자 품질·중복 광원 여부는 TEST_REPORT의 화면·런타임 검사 결과와 구분한다.
+
+새 열쇠·뼛조각 표시를 추가할 때 WorldItems에 서버 측 메시/소켓/오프셋을 정의하고 필요한 입력·HUD·1인칭 표현을 추가한다. 현재 1/2/3은 기본 지급 장비다. 추후 획득형 아이템의 소유권·잠금 조건은 서버 인벤토리 검증으로 추가해야 한다.
+
+에디터는 새 USTRUCT/프로퍼티/RPC가 적용되도록 빌드 후 다시 연다. 박물관의 기존 맵 GameMode를 임의 변경하지 않았으므로 Dedicated 테스트는 기존 `Start-Server.ps1 -Map '/Game/Redesign/Maps/L_GrandMuseum'` 경로의 NMGameMode override를 사용한다. 직접 PIE를 설정할 때도 서버 GameMode/폰이 NMGameMode/NMCharacter인지 확인한다.
+
+```powershell
+python .\Scripts\Server\run_network_suite.py --equipment --render-client1 --port 17801
+python .\Scripts\Server\run_network_suite.py --equipment --lag 120 --loss 3 --port 17802
+```
+
+추가 검증은 비 Shipping 빌드의 `-NMNetTest -NMEquipmentTest`에서만 동작한다. 조명 비교 때 렌더링 클라이언트 본인은 빈손으로 바꾸므로 원격 두 플레이어의 빛만 비교한다. 실행별 로그/화면/밝기 수치는 `Saved/EquipmentNetwork`에 기록한다.
+
+GPU 픽셀 비교에는 Python Pillow가 필요하다(이 작업의 번들 Python에는 포함됨). 최종 자세 검수의 level/up/down/book/empty/walk/run 화면은 3000 cd 보조광을 사용한다. 손잡이 근접 화면은 200 cd 보조광을 사용하고 이후 극단 각도 화면에도 유지한다. **환경 밝기 on/off 및 단일 원격 광원의 shadow/shadow-off 화면에는 검수 보조광을 사용하지 않는다.** 이 카메라/보조광은 테스트 옵션에서만 생성하며 일반 게임에 존재하지 않는다. `--render-all`은 3개 D3D12 클라이언트를 800×600으로 렌더링한다. `--d3d11`은 메모리 제한 시 선택 가능한 별도 검사 경로이며 최종 검증에서 사용했는지는 TEST_REPORT/실행 JSON에 기록한다.
+
+## 추가 참고
+
+- [Epic: Actor Component Replication](https://dev.epicgames.com/documentation/en-us/unreal-engine/replicating-actor-components-in-unreal-engine)
+- [Epic: GetBaseAimRotation](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/APawn/GetBaseAimRotation)
+- [Epic: Two Bone IK](https://dev.epicgames.com/documentation/unreal-engine/animation-blueprint-two-bone-ik-in-unreal-engine)
 
 - [Epic: Dedicated Server 설정](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-dedicated-servers-in-unreal-engine)
 - [Epic: CharacterMovement 네트워크](https://dev.epicgames.com/documentation/en-us/unreal-engine/character-movement-component)

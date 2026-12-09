@@ -42,3 +42,83 @@
 - 신규: 루트 AGENTS.md, 프로젝트의 요구사항/구조/개발기록/검증 문서, Source/*Server.Target.cs 및 *Client.Target.cs, Source/MuseumStage1Demo/Server/*, Scripts/Server/*, Content/Server/Maps/L_ServerTest.umap.
 - 기존 텍스트 수정: DefaultEngine.ini, DefaultGame.ini, PatrolEquipmentComponent.cpp, PresentationBone.cpp, TyrannoPursuer.cpp.
 - 기존 에셋·맵·BP·외부 원본 삭제 없음. 생성된 로그·빌드 산출물·Saved 결과는 Git에서 제외된다.
+
+## 2026-12-09 추가 작업: 장비 외형·손전등 조명 동기화
+
+- 시작 HEAD는 서버 1차 구현 커밋 `7e9a620`, 브랜치는 `codex/dedicated-server-phase1`이며 작업 트리는 깨끗했다.
+- 기존 장비는 로컬 입력/OnlyOwnerSee 모델만 갱신하고 장착 슬롯·ON/OFF를 복제하지 않음을 확인했다. 원래 메시에는 손·소매가 합쳐져 있어 그대로 3인칭 손에 부착하면 중복 손과 잘못된 피벗이 생긴다.
+- 원본 Blend/FBX/uasset을 보존하고 손/소매를 제외한 새 World 메시 2개를 만들었다. 기존 재질을 그대로 재사용했다. 새 `/Game/Server/Equipment`만 반입·저장하며 cook 경로에도 추가했다.
+- 장비 컴포넌트를 복제하고 서버 상태·RepNotify·요청 확인 번호·소유자 예측과 거절 복구를 추가했다. 슬롯/빈도를 서버에서 검사한다.
+- 기존 Character의 hand_r 부착 지점에 표시 메시를 연결하고 원격 SpotLight를 추가했다. 기존 Yaw/RemoteViewPitch16을 재사용해 추가 조준 RPC 없이 방향을 보간한다. Dedicated Server에는 장비 렌더링 객체를 생성하지 않는다.
+- 1인칭 전환·벽 회피·지침서 읽기·HUD는 유지한다. 기존 맵·Skeleton·블루프린트·애니메이션은 저장하거나 변경하지 않았다.
+- 박물관 맵의 3클라이언트 장비 시나리오, 늦은 접속, 상/하 조준·보간, 비정상 슬롯, 원격 조명의 실제 픽셀 차이, 기존 입력 검증을 추가했다. 실제 빌드/실행 결과는 TEST_REPORT의 추가 장비 항목에 기록한다.
+- 최초 코드 Editor 빌드와 파생 에셋 반입은 성공했다. 중간에 승인 검토 서비스의 사용량 제한 오류로 명령이 실행되지 않았고, 사용자 재개 후 동일 승인 절차로 다시 실행해 정상 진행했다.
+- 파생 에셋 반입 시 Python Rotator 위치 인자의 순서와 기존 FBX 반입 설정 유지 문제를 실측했다. 명명 인자 및 새 에셋의 반입 설정 갱신으로 손전등의 +X 광축/피벗을 맞췄다. 원본 반입 설정은 바꾸지 않았다.
+- 메시 교체 시 이전 동적 재질이 남지 않도록 EmptyOverrideMaterials를 적용했다. 원격 책의 몸통 겹침을 줄이기 위해 손 부착 오프셋을 조정하고, 책/빈손 캡처에만 별도 검수용 보조광을 사용한다. 손전등 환경 조명 비교에는 보조광을 사용하지 않는다.
+
+### 추가 변경 파일
+
+- 장비 구현: `PatrolEquipmentComponent.h/.cpp`, 신규 `PatrolEquipmentNetwork.cpp`.
+- 개발 검증: 신규 `Server/NMEquipmentProbe.cpp`, `Server/NMGameMode.h/.cpp`, `Server/NMPlayerController.h/.cpp`, `Server/NMServerTests.cpp`, `Scripts/Server/run_network_suite.py`.
+- 에셋 도구: 신규 `Assets/Player/PatrolEquipment/export_world_props.py`, `Scripts/Server/audit_equipment_assets.py`, `import_world_equipment.py`.
+- 파생 원본: 신규 `Assets/Player/PatrolEquipment/World/SM_PatrolFlashlightWorld.fbx`, `SM_PatrolNotebookWorld.fbx`, `world-props.json`.
+- 파생 게임 에셋: 신규 `Content/Server/Equipment/SM_PatrolFlashlightWorld.uasset`, `SM_PatrolNotebookWorld.uasset`.
+- cook 경로: `Config/DefaultGame.ini`에 새 장비 폴더만 추가.
+- 문서: `SERVER_REQUIREMENTS.md`, `SERVER_ARCHITECTURE.md`, `DEVELOPMENT_LOG.md`, `TEST_REPORT.md`.
+
+기존 파일 13개 수정·새 파일 10개 추가이며 기존 에셋/맵/블루프린트 변경은 없다. 커밋·push·병합은 수행하지 않았다.
+
+### 추가 작업 최종 검증
+
+- Editor/Game 빌드 성공. 장비 정상망 GPU 21/21, 장비 120 ms·3% 손실 15/15, 기존 기능 정상망 회귀 34/34, 기존 기능 손실망 회귀 35/35 성공.
+- 네 통합 실행의 DLL 해시가 일치한다. 세 플레이어의 장비 상태·손 부착·소유자 중복 숨김·늦은 접속·상하 방향/보간·책/빈손·기존 지침서 입력과 비정상 슬롯 거절을 확인했다.
+- 원격 손전등만의 ON/OFF 화면 검사 영역 평균 밝기 차이 +9.85(0~255)를 확인했다. 책/빈손 보조광 캡처는 이 측정 이후에만 수행했다.
+- UE Automation 3개 및 전체 에셋 388개 참조 검사 성공, 누락 0개. 자세한 결과 파일·이미지·재현 명령·환경 한계는 TEST_REPORT.md에 기록했다.
+
+## 2026-12-09 상체 자세·손 부착·그림자 보완
+
+- 시작 상태: `codex/dedicated-server-phase1`, HEAD `7e9a620`, 앞선 장비 동기화 작업의 미커밋 파일 23개를 보존하고 이어서 수정했다. main/다른 브랜치 및 팀 에셋을 변경하지 않는다.
+- 원인 분석: 원격 Grip이 absolute rotation으로 시선만 따르고 원본 locomotion은 비무장 자세였다. 손목 위치는 유지되지만 팔은 올라가지 않는 구조였다. View 소품에는 손/소매가 합쳐져 있으므로 기존 분리 파생 메시를 계속 사용한다.
+- 수정 전 실제 GrandMuseum 3인 실행 및 화면을 `equipment-lag0-loss0-20261209-180208`에 저장했다. 이 실행은 렌더링 1개와 NullRHI 2개이며 기존 장비 검사 성공 기준이다.
+- 신규 C++ 후처리 AnimInstance와 새 `ABP_PatrolEquipmentPose`를 추가했다. 기존 이동 AnimBP 입력을 받아 팔 Two Bone IK, 제한된 척추/목/머리 회전, 상체 장착 가중치 보간을 계산한다. root/pelvis/하체 로컬 자세와 1인칭 장비 코드는 유지한다.
+- Grip의 독립 절대 회전을 제거했다. 손전등·광원은 실제 손을 따르며, 렌즈 앞면보다 1.5 cm 앞에서 광원을 시작한다. 본체·원격 소품 그림자는 유지하고 View 전용 몸/손/소품의 중복 그림자를 막는다.
+- 재사용 가능한 CarryPose 정의를 장비별로 추가했다. 새 열쇠 등은 메시·GripOffset·CarryPose를 설정해 기존 한손/양손 자세를 선택할 수 있다. 뼈/추가 조준 Transform은 복제하지 않는다.
+- Editor 전용 에셋 생성 commandlet은 새 경로의 후처리 BP만 생성하며 기존 파일을 덮어쓰지 않는다. Runtime/Game 모듈에는 Editor 라이브러리를 추가하지 않았다.
+- 첫 3 GPU 실행(`equipment-lag0-loss0-20261209-181336`)에서 원격 상하 손 이동, 걷기/달리기 중 자세, 그림자 설정은 통과했다. 관찰 카메라가 로컬 GetBaseAimRotation에 영향을 주는 문제와 책의 양손 간격 검사 실패를 발견해 성공으로 처리하지 않았다.
+- 로컬은 입력 ControlRotation, 원격은 복제 GetBaseAimRotation을 사용하도록 보정했다. 손목 roll 축 부호를 보정하고 왼손 목표를 실제 책 반대쪽 가장자리에서 계산한다. 최종 재검증 결과는 TEST_REPORT에 별도 기록한다.
+- 후속 3 GPU 자동 검사 `182340`은 38개 모두 성공했지만 이동/벽 그림자 촬영 카메라가 맵 구조물에 가려져 있었다. 해당 화면을 시각 검증 성공으로 처리하지 않고 박물관 내부의 충돌 검사된 카메라 위치로 수정했다.
+- `183321`은 이동·벽 그림자·±80도 조준을 촬영했으나 근접 그립 화면에서 실제 손과 소품의 간격을 발견했다. Blender 손 중심을 그대로 적용한 값이 Unreal 반입 본 좌표의 Y 부호와 달랐다. 자동 소켓 오차 0만으로 실제 파지 성공을 판단하지 않았다.
+- Editor commandlet의 `-AuditGrip`로 반입 후 손 정점(오른손 310개/왼손 319개)을 역 바인드 행렬로 변환해 실측했다. `unreal-hand-grip.json`의 본 좌표 중심과 손목 축에 맞게 그립/IK 목표를 최종 보정했다. 원본 Skeletal Mesh/FBX/Blend는 저장하지 않았다.
+- 팔/광원은 전체 시선 범위를 따르고 머리/척추만 ±65도로 제한한다. ±80도 시선 검사와 근접 파지, 단일 원격 광원의 그림자 ON/OFF 화면 검사를 추가했다. 뼈 Transform 전송은 추가하지 않았다.
+- 실측 그립 적용 후 정상망 `184228`의 3 GPU 검사 44/44와 근접 화면이 성공했다. 지연망 `184629`에서는 걷기 검사 1개가 실패했다. 두 원격 대상의 장착 전환 가중치가 .868인 순간에 >.98을 요구한 검사 순서 문제였으며 실제 속도 300 cm/s, 부착 오차 0은 정상이었다. 장착 복제/자세 전환의 안정화와 걷기 시작을 별도 단계로 나누고 제품 동작은 유지했다.
+- 마지막 서버 비용 점검에서 기존 전신/1인칭 Skeletal Mesh의 항상 Tick 설정을 발견했다. Dedicated Server에서만 bPauseAnims 및 컴포넌트 Tick 중지를 적용했다. 기존 클립은 root motion이 없고 이동/상호작용/내려놓기는 캡슐 기준이므로 클라이언트에만 뼈 계산을 남긴다. 해당 서버 플래그와 후처리 미생성을 통합 검사에 추가했다.
+- 소유자의 1인칭 소품은 그림자를 끄고, 숨긴 3인칭 몸체와 소품이 한 벌의 월드 그림자를 담당하도록 통일했다. 빈손에서는 메시 자체를 비우는 것을 검사해 숨긴 장비의 잔상 그림자를 방지한다. 이 최종 시각 설정을 포함해 전체 정상망/손실망 검사를 다시 실행한다.
+- 최종 손실망 `193456`에서 달리기 시작 0.8초 후 한 원격 대상의 속도가 341 cm/s로 아직 가속 중이었다. 다른 관측자는 같은 대상을 520 cm/s로 관측했고 장착/부착은 정상이었다. 이동 복제 도착과 가속을 고려해 걷기/달리기 검사를 시작 1.4초 후 수행하도록 변경했다. 속도·파지 기준은 유지한다.
+
+### 이번 상체 보완의 파일 범위
+
+- 신규 런타임: `Source/MuseumStage1Demo/PatrolEquipmentAnimInstance.h/.cpp`.
+- 신규 에셋: `Content/Server/Equipment/ABP_PatrolEquipmentPose.uasset` 한 파일. 기존 전신/1인칭 메시·Skeleton·이동 AnimBP·맵은 저장하지 않았다.
+- 신규 Editor 모듈: `Source/MuseumStage1DemoEditor/MuseumStage1DemoEditor.Build.cs`, `NMEquipmentAssetsCommandlet.h/.cpp`. 새 BP 생성과 반입 손 정점 실측에 한정한다.
+- 신규 읽기 전용 진단: `Scripts/Server/audit_equipment_rig.py`.
+- 모듈 연결: `.uproject`, `MuseumStage1DemoEditor.Target.cs`, 런타임 `.Build.cs`의 AnimationCore 의존성.
+- 기존 미커밋 장비 코드·검사·문서를 확장했다. 시작 시 23개 미커밋 파일을 보존했고 현재 전체 작업 트리는 수정 16개·신규 17개(합계 33개)이다. 이번 작업에서 추가된 파일 경로는 7개, 새로 수정 대상으로 편입한 기존 파일은 3개다.
+- 서버 및 클라이언트 일반 실행 스크립트는 기존 것을 유지한다. `Saved/`의 빌드 로그·실행 JSON·화면·자동화 출력은 버전 관리하지 않는다. 커밋·push·병합은 수행하지 않았다.
+
+### 최종 검증 확정
+
+- 박물관 3 GPU 정상망: 44/44 성공, `equipment-lag0-loss0-20261209-224729`.
+- 박물관 3 GPU 피어별 120 ms/3% 손실: 45/45 성공, `equipment-lag120-loss3-20261209-225134`.
+- 기존 기능 정상망 회귀 + 채팅 UI: 36/36 성공, `network-lag0-loss0-20261209-225520`.
+- 기존 기능 120 ms/3% 손실 회귀 + 채팅 UI: 37/37 성공, `network-lag120-loss3-20261209-225713`.
+- 네 통합 실행의 최종 DLL 해시 일치. UE Automation 3/3, 에셋 누락 0. 실제 렌더링 원본·실행 로그·제약·재현 방법은 TEST_REPORT에 기록했다.
+
+## 2026-12-10 로컬 커밋 정리
+
+- 앞선 항목의 미커밋·커밋 미수행 표현은 각 개발 시점의 기록이다. 기존 1차 서버 커밋 `7e9a620`을 유지하고 장비 기능과 검증·문서를 두 단위로 기록했다.
+- 기능 구현 20개 파일: `54902677a795a949b3918b43b3bc4bb21de983c6` — 손전등 네트워크 동기화 및 캐릭터 장착 애니메이션 개선.
+- 검증·문서 13개 파일: 장비 개발 검사 진입점/시나리오, 자동화·진단 도구, 요구사항·구조·진행·테스트 기록을 별도 커밋으로 정리한다. 기본 서버·이동·상호작용·채팅을 새로 구현한 것으로 중복 기록하지 않는다.
+- 기존 변경 33개에 포함된 소스·설정·에셋·도구·문서를 모두 검토했다. 빌드/캐시/로그/화면/임시 메시지 파일은 제외하고 FBX 2개와 uasset 3개는 Git LFS 포인터를 확인했다. 주요 토큰·비밀키·인증 URL·비밀번호 할당 패턴 검사에서 포함 대상의 일치 항목은 없었다.
+- 2026-12-09의 실제 Editor/Game 빌드 성공 로그와 네 통합 실행의 소스/DLL 해시 일치, Automation 3/3, 참조 누락 0을 재확인했다. 이번 커밋 정리는 소스 변경 없이 수행하며 빌드/게임 실행을 반복하지 않았다.
+- 업무지침서 보유 자세와 기존 1인칭 열람 기능 보존까지만 포함한다. 새 업무지침서 열람 자세 개발은 별도 작업이다.
+- 로컬 전용 브랜치에 기록하며 Push·원격 URL 변경·main 병합·기존 이력 수정·전역 Git 설정 및 인증 변경은 수행하지 않는다.

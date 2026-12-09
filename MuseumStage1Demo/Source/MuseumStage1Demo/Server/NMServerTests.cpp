@@ -1,8 +1,27 @@
 #include "NMPlayerController.h"
 #include "NMMovementComponent.h"
 #include "Misc/AutomationTest.h"
+#include "../PatrolEquipmentComponent.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNMEquipmentDefinitionTest, "Museum.Server.EquipmentDefinitions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNMEquipmentDefinitionTest::RunTest(const FString& Parameters)
+{
+    auto* Equipment = NewObject<UPatrolEquipmentComponent>();
+    TestTrue(TEXT("Replicated by default"), Equipment->GetIsReplicated());
+    TestTrue(TEXT("Flashlight slot"), Equipment->IsValidSlot(1));
+    TestTrue(TEXT("Notebook slot"), Equipment->IsValidSlot(2));
+    TestTrue(TEXT("Empty slot"), Equipment->IsValidSlot(3));
+    TestFalse(TEXT("Negative overflow input"), Equipment->IsValidSlot(MIN_int32));
+    TestFalse(TEXT("Unknown slot"), Equipment->IsValidSlot(99));
+    TestFalse(TEXT("Zero slot"), Equipment->IsValidSlot(0));
+    TestTrue(TEXT("Torch definition produces light"), Equipment->WorldItems[0].bHasLight);
+    TestFalse(TEXT("Book definition has no light"), Equipment->WorldItems[1].bHasLight);
+    TestEqual(TEXT("Grip bone/socket"), Equipment->WorldItems[0].GripSocket, FName(TEXT("hand_r")));
+    TestTrue(TEXT("World props are separate assets"), Equipment->WorldItems[0].Mesh.ToString().Contains(TEXT("/Game/Server/Equipment/")));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNMChatPolicyTest, "Museum.Server.ChatPolicy", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FNMChatPolicyTest::RunTest(const FString& Parameters)
 {

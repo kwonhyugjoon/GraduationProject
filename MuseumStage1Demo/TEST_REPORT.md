@@ -1,6 +1,131 @@
-# 1차 서버 빌드 및 테스트 결과
+# 서버 및 장비 동기화 빌드·테스트 결과
 
 검증일: 2026-12-09 (Asia/Seoul). 모든 결과는 이 PC에서 실제 실행한 결과이다. 소스 검사, Editor 기반 독립 서버, 배포용 Server 실행 파일을 구분한다.
+
+커밋 전 재확인: 2026-12-10. 아래 네 통합 결과의 소스 해시 및 DLL 해시가 현재 파일과 일치하고 Editor/Game 성공 로그, Automation 3/3, 에셋 참조 누락 0을 확인했다. 이번 로컬 커밋 정리에서는 빌드·게임 테스트를 새로 실행하지 않았다. 실행 로그·JSON·화면은 Saved에 보존하며 Git에 포함하지 않는다.
+
+## 상체 자세·그림자 보완 검증 (현재 작업)
+
+이번 검증은 아래의 기존 장비 작업과 구분한다. 기준은 동일 브랜치의 미커밋 장비 구현이며 기존 맵/Skeleton/이동 AnimBP/1인칭 원본 에셋을 보존한다.
+
+### 최종 결과
+
+| 실제 검사 | 결과 | 실행 결과 |
+| --- | --- | --- |
+| 박물관 3 GPU 정상망 | **44/44 성공** | [result.json](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/result.json) |
+| 박물관 3 GPU 피어별 120 ms/3% 손실 | **45/45 성공** | [result.json](Saved/EquipmentNetwork/equipment-lag120-loss3-20261209-225134/result.json) |
+| 기존 기능 정상망 회귀 + 채팅 UI | **36/36 성공** | [result.json](Saved/ServerPhase1/network-lag0-loss0-20261209-225520/result.json) |
+| 기존 기능 120 ms/3% 손실 회귀 + 채팅 UI | **37/37 성공** | [result.json](Saved/ServerPhase1/network-lag120-loss3-20261209-225713/result.json) |
+| UE Automation | **3/3 성공** | [자동화 결과](Saved/EquipmentNetwork/PoseAutomation/index.json) |
+| 에셋 참조 | **누락 0 / 레지스트리 390항목** | [에셋 검사](Saved/Validation/project_assets_validation.json) |
+
+네 통합 실행은 같은 최종 DLL `11cc19a086248524b55633e9adb30096a32ee450a2133dd02f1d432abb0f9ce5`을 사용했다. 각 JSON은 명령행, PID, 소스 해시와 실제 검사를 포함한다. Editor/Game 빌드 로그의 최종 결과는 Succeeded이다.
+
+정상망 환경 밝기 ROI(0~255): ON 37.36, OFF 28.97, 차이 +8.39. 단일 원격 광원의 shadow/shadow-off 영역 평균 절대 차이는 74.35이다. 두 비교 모두 검사 보조광이 없다. 그림자의 실루엣은 저장 화면을 별도로 열어 검수했다.
+
+### 시각 검수와 비교 화면
+
+- [수정 전 상향 조준](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-180208/equipment-up.png) / [수정 후 상향 조준](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-up.png) / [하향](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-down.png). 전후 해상도와 검수 조명이 달라 정량 화질 비교가 아닌 자세 비교이다.
+- [손잡이 근접](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-grip-close.png), [책 양손](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-book.png), [빈손](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-empty.png). 실제 반입 손 중심과 소품이 맞는지 확인했다.
+- [걷기](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-walk.png), [달리기](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-run.png), [극단 상향](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-extreme-up.png), [극단 하향](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-extreme-down.png). 상체 유지와 하체 이동 자세를 확인했다.
+- [그림자 ON](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-shadow.png) / [OFF](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-shadow-off.png). 몸체·소품 그림자를 유지하며 광원 변화에 맞는 실루엣을 확인했다.
+- [1인칭 유지](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-first-person.png), [피어 2](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-peer2-first-person.png), [피어 3](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-224729/equipment-peer3-first-person.png).
+- [손실망 파지](Saved/EquipmentNetwork/equipment-lag120-loss3-20261209-225134/equipment-grip-close.png), [손실망 걷기](Saved/EquipmentNetwork/equipment-lag120-loss3-20261209-225134/equipment-walk.png), [손실망 달리기](Saved/EquipmentNetwork/equipment-lag120-loss3-20261209-225134/equipment-run.png), [손실망 그림자](Saved/EquipmentNetwork/equipment-lag120-loss3-20261209-225134/equipment-shadow.png). 지연/손실 상태에서도 저장 프레임의 부착과 자세를 확인했다. 연속 움직임 체감 평가는 아래 미검증 범위로 남긴다.
+
+### 재현 명령
+
+프로젝트 폴더에서 실행한다. 빌드 후 에디터를 다시 열어 새 C++ 클래스/후처리 BP를 적용한다. 서버 1개와 클라이언트 3개는 각각 별도 PowerShell 창에서 실행할 수 있다.
+
+```powershell
+.\Scripts\Server\Start-Server.ps1 -Map '/Game/Redesign/Maps/L_GrandMuseum' -Port 7777
+.\Scripts\Server\Start-Client.ps1 -ServerAddress '127.0.0.1:7777'
+python .\Scripts\Server\run_network_suite.py --equipment --render-all --port 18790 --timeout 240
+python .\Scripts\Server\run_network_suite.py --equipment --render-all --lag 120 --loss 3 --port 18791 --timeout 240
+python .\Scripts\Server\run_network_suite.py --render-client1 --port 18792 --timeout 240
+python .\Scripts\Server\run_network_suite.py --render-client1 --lag 120 --loss 3 --port 18793 --timeout 240
+```
+
+일반 실행에는 NMNetTest 옵션을 넣지 않는다. 테스트 실행기는 비 Shipping 개발 검사에만 해당 옵션을 넣고 이번 실행에서 만든 프로세스만 정리한다. GPU 검사는 빌드나 다른 UE 검사와 겹치지 않게 실행한다.
+
+### 중간 실행 및 보정 기록
+
+- `equipment-lag120-loss3-20261209-193456`은 달리기 시작 0.8초 후 한 원격 관측 속도가 341 cm/s로 아직 가속 중이어서 실패했다. 파지와 다른 관측자의 520 cm/s는 정상이었다. 속도 기준을 낮추지 않고 이동 복제/가속 대기를 1.4초로 늘린 최종 네 실행이 위 표의 결과이다.
+
+- 수정 전 비교 실행: `Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-180208/result.json`. 기존 검사 성공, 렌더링 1개+NullRHI 2개. `equipment-on.png`, `equipment-up.png`에 팔이 내려가 있고 소품만 조준하는 기존 상태를 저장했다.
+- Editor/Game 실제 빌드 성공: `Saved/EquipmentNetwork/build-pose-editor.log`, `build-pose-game.log`. 일반 Game 타겟에는 Editor 전용 에셋 생성 모듈이 포함되지 않는다.
+- 새 후처리 BP 생성 성공: `Saved/EquipmentNetwork/generate-pose-asset.log`. 첫 생성 시 새 패키지가 아직 없다는 경고 2개, 컴파일 오류 0개였다. 생성 도구는 이후 존재 여부를 먼저 확인하도록 개선했다.
+- 중간 실행 `equipment-lag0-loss0-20261209-181336`: 3개 모두 D3D12 렌더링. 원격 상하 조준과 손 부착, 걷기/달리기 장착 자세는 확인했으나 로컬 관찰 카메라 기준/지침서 왼손 간격 검사가 실패했다. 완료로 처리하지 않고 보정했다.
+- 재실행 `equipment-lag0-loss0-20261209-182010`: client3의 `ID3D12Device::CreateCommandQueue`가 `E_OUTOFMEMORY`로 실패해 접속하지 못했다. 동시 Game 빌드가 진행된 실행이며 자세 테스트 완료 결과가 아니다. 로그와 `interrupted-result.json`을 보존했다. 실행기가 예기치 않은 클라이언트 종료를 즉시 감지하도록 개선했다.
+
+- `equipment-lag0-loss0-20261209-182340` 자동 38/38 성공. 단, 저장 화면의 이동/벽 촬영 위치가 가려져 있어 해당 시각 항목은 성공으로 인정하지 않았다.
+- `equipment-lag0-loss0-20261209-183321`은 수정된 이동·벽 그림자·±80도 자세 화면을 저장했다. 근접 화면에서 파지 간격을 발견했고, Unreal 반입 후 손 본의 Y축 차이를 실측하여 보정했다. 소켓 오차 검사만으로 물리적인 손 파지를 확인할 수 없다는 한계를 확인한 중간 실행이다.
+- 실측 그립 적용 후 `equipment-lag0-loss0-20261209-184228`은 3 GPU 자동 44/44와 실제 근접 파지가 성공했다. `equipment-lag120-loss3-20261209-184629`에서는 걷기 1개가 실패했다. 실제 속도/부착은 정상이나 장착 전환 중 가중치 .868을 완료 기준 >.98과 비교한 검사 순서 문제였다. 장착 안정화 후 걷기를 시작하도록 분리했다. 검사 기준을 낮추거나 제품 코드를 변경하지 않았다.
+
+위 최종 결과와 중간 실행을 구분한다. 실패 결과는 로그와 함께 보존했다.
+
+### 최종 구현 및 검증 방법
+
+- 기존 `SK_PatrolWorld`, `SK_PatrolBody_Skeleton`, `ABP_PatrolLocomotion`을 유지하고 새 C++ 후처리/새 BP만 추가했다. 원본은 비무장 보행이며 손가락 본은 없다. 팔 Two Bone IK와 척추·목·머리 회전/뼈별 상체 혼합을 사용한다.
+- 실제 UE 반입 손 정점의 중심: 오른손 (.311129, -9.588279, -1.501423) cm / 왼손 (-.197142, -9.156408, -1.816034) cm. 소켓의 Transform 오차 검사와 별도로 실제 근접 렌더링을 검수했다.
+- 실제 GrandMuseum, 독립 `UnrealEditor-Cmd -server -NullRHI` 1개, 별도 `-game` **D3D12 GPU 클라이언트 3개**를 800×600 offscreen 렌더링했다. RenderOffscreen은 화면을 창으로 표시하지 않는 실제 게임 렌더링이다. NullRHI 클라이언트로 대체한 실행과 구분한다.
+- 상태·입력은 실제 소유 PlayerController RPC/CharacterMovement를 거친다. 개별 뼈 Transform이나 새 매 프레임 조준 RPC는 없다. 서버의 장비 렌더 객체·후처리 AnimInstance 미생성을 확인한다.
+- 몸체와 소품의 그림자는 유지한다. 1인칭 몸/손/소품의 CastShadow=false, 전신과 3인칭 소품의 CastShadow/CastHiddenShadow=true, 소유자의 3인칭 소품 숨김, 플레이어당 활성 SpotLight 1개를 검사한다. 본인에게 숨긴 월드 소품도 한 번의 그림자를 만들며 빈손은 StaticMesh=null을 검사해 잔상 그림자를 막는다. 원본 박물관 조명은 변경하지 않는다.
+- 밝기 on/off는 관찰 플레이어를 빈손으로 바꾸고 원격 손전등 2개만 비교한다. shadow/shadow-off는 관찰자를 빈손, 원격 1명을 발광자, 나머지 1명을 그림자 대상으로 배치한다. 두 비교 모두 검사 보조광을 제거했다. 스크린샷 차이는 광원 반영 검증이며 그림자의 모양은 실제 저장 화면을 별도로 열어 확인했다.
+- level/up/down/book/empty/walk/run은 어두운 손·팔을 보기 위한 3000 cd 검사 보조광, grip-close는 200 cd 보조광을 사용한다. 극단 각도 화면에도 후자의 보조광이 유지된다. 게임용 조명/맵에 이 보조광을 저장하지 않는다.
+
+### 환경 제약 및 미검증
+
+- 실제 GPU 화면은 한 PC의 3개 클라이언트로 검증했다. 3대 PC/LAN 및 인터넷 환경은 미검증이다. 지연/손실 수치는 각 피어의 outgoing 설정이며 실측 RTT 수치가 아니다.
+- 저장된 정지 프레임을 직접 열어 외형·파지·자세·조명을 검수하고 중간 보간 각도를 자동 관측했다. 연속 동영상의 움직임/손목 체감 품질과 장시간 수동 플레이 평가는 미검증으로 남긴다.
+- 손가락 본이 없는 원본 리그의 장갑형 손을 재사용한다. 손가락 개별 파지/손가락 IK는 구현하지 않았으며 향후 별도 리깅과 손 포즈 에셋이 필요하다.
+- 800×600, 최대 30 FPS 제한의 3 GPU 검사이다. 고해상도 3인 성능 벤치마크는 수행하지 않았다. 한 중간 실행에서 D3D12 초기화 E_OUTOFMEMORY가 발생했으므로 최종 GPU 검사는 빌드/다른 UE 작업과 겹치지 않게 실행했다.
+- 설치된 Launcher UE 5.7.4는 Server/Client 타겟 빌드를 지원하지 않는다. 독립 Editor `-server` 검증과 일반 Game 컴파일 성공을 배포용 Server.exe/Client.exe 빌드·cook·패키지 실행 성공으로 표시하지 않는다. 소스 엔진 기반 패키지 검증이 남아 있다.
+- 서버 본 Tick 중지는 현재의 캡슐 기반 이동/상호작용 및 root motion 없는 클립을 전제로 한다. 향후 root motion/본 기반 타격 판정은 별도 서버 애니메이션 정책과 테스트가 필요하다.
+
+## 추가 장비 동기화 검증 (상체 보완 이전 기록)
+
+기준 브랜치 `codex/dedicated-server-phase1`, 시작 커밋 `7e9a620`. 기존 팀 맵·Skeleton·BP·애니메이션·1인칭 원본 에셋은 보존했다. 장비 메시 두 개만 새 `/Game/Server/Equipment` 경로에 추가했다.
+
+- 장비 구현과 새 검증 코드를 포함한 **Editor 및 일반 Game 타겟 실제 빌드 성공**. 로그는 `Saved/EquipmentNetwork/build-editor.log`, `build-game.log`이다.
+- UE Automation의 채팅 정책/달리기 저장 이동/장비 정의·슬롯 경계 **3개 성공, 실패 0**. 결과: `Saved/EquipmentNetwork/Automation/index.json`.
+- 전체 에셋 **388개**, 누락 프로젝트 참조 **0개**. 기존 386개에 새 장비 메시 2개를 더했다.
+- 최초 박물관 GPU 실행(`equipment-lag0-loss0-20261209-081802`) **21/21 성공**. 원격 두 손전등만의 환경 밝기 비교에서 검사 영역 평균 밝기 ON 36.51, OFF 26.71, 차이 +9.79(0~255)를 확인했다.
+- 해당 실행은 소유자 중복 숨김, 원격 메시/손 부착/조명, ON/OFF, 늦은 접속, 위/아래 조준과 중간 보간, 지침서/빈손, 실제 마우스 입력에 의한 지침서 읽기, 비정상 슬롯 거절/복구, 서버 렌더링 객체 미생성 검사를 포함한다.
+- 화면 확인 후 책 표지가 손 안에 옆으로 묻히지 않도록 부착 오프셋을 조정했다. 엔진의 SetStaticMesh가 기존 재질 오버라이드를 유지함을 확인하여, 슬롯 교체 시 동적 재질을 비운 뒤 현재 메시 재질로 다시 생성하도록 수정하고 실제 재질 일치 검사도 추가했다.
+
+책 배치를 추가 검수한 최종 장비 검사도 정상망 21/21, 120 ms 지연·3% 손실망 15/15 성공했다. 최종 정상망 조명 비교 수치와 결과 파일은 아래 표에 기록한다. 책/빈손 외형 캡처에는 검수용 보조광을 사용했으며, 손전등 ON/OFF·상향 캡처와 픽셀 측정에는 사용하지 않았다.
+
+| 추가 검사 | 결과 | 결과 파일(프로젝트 기준) |
+| --- | --- | --- |
+| GrandMuseum 장비·GPU 화면·원격 조명 픽셀 | 21/21 성공 | [장비 정상망](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-084649/result.json) |
+| GrandMuseum 장비·송신 120 ms/3% 손실 | 15/15 성공 | [장비 손실망](Saved/EquipmentNetwork/equipment-lag120-loss3-20261209-084920/result.json) |
+| 기존 이동·상호작용·채팅 정상망 회귀 | 34/34 성공 | [정상망 회귀](Saved/ServerPhase1/network-lag0-loss0-20261209-085210/result.json) |
+| 기존 기능 송신 120 ms/3% 손실 회귀 | 35/35 성공 | [손실망 회귀](Saved/ServerPhase1/network-lag120-loss3-20261209-085403/result.json) |
+
+최종 검사 영역 평균 밝기(0~255): 원격 손전등 ON **36.55**, OFF **26.71**, 차이 **+9.85**. 관찰자 본인은 빈손이며 이 두 캡처에는 검수 보조광이 없으므로 원격 손전등이 환경에 실제 반영된 차이다.
+
+네 실행은 같은 DLL(`23e5b58a2d66d019f9b44b059eb2e47b0deb203ccfee46dac9167971354c7fdc`)을 사용했다. 정상망 회귀는 GPU 채팅 캡처 옵션을 사용하지 않아 이전 GPU 포함 36개 대신 34개이며, 검사 누락/실패로 줄어든 수치가 아니다. 채팅 송수신·입력/빈도 제한은 모두 검사했다. 네 번째 접속 거절과 아이템 소지 클라이언트 강제 종료 후 서버/생존자 유지도 다시 통과했다.
+
+[원격 손전등 ON](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-084649/equipment-on.png), [OFF](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-084649/equipment-off.png), [상향](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-084649/equipment-up.png), [책 외형 검수](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-084649/equipment-book.png), [1인칭 유지](Saved/EquipmentNetwork/equipment-lag0-loss0-20261209-084649/equipment-first-person.png)를 실제 렌더링해 확인했다.
+
+검증 실행은 독립 `UnrealEditor-Cmd -server` + 실제 클라이언트 3개이다. GPU 실행은 클라이언트 1개를 실제 렌더링하고 나머지는 NullRHI로 실행했다. 세 클라이언트 각각에서 원격 2개 캐릭터의 상태/표시/부착을 자동 검사하며, GPU 화면 6종도 직접 확인한다. 서로 다른 PC 3대의 수동 PIE 플레이와 전용 Server exe/cook 검증은 수행하지 않았다.
+
+손전등 메시와 광축은 시선 피치를 따르지만 손·팔 포즈는 기존 locomotion 애니메이션을 사용한다. 전용 손가락 그립/팔 IK를 새로 제작하지 않았다. 예술적 포즈 품질 및 서로 다른 PC의 수동 검수는 후속 확인 항목이다. 현재 장비는 기본 지급 3슬롯이며 새 획득형 아이템의 인벤토리/소유권 규칙은 별도 서버 검증이 필요하다.
+
+새 구조체·복제 프로퍼티·RPC가 추가되었으므로 적용 시 에디터를 다시 연다. 실제 검증은 NMGameMode/NMCharacter 경로에서 했으며, 기존 맵에 저장된 단일 플레이어 BP GameMode를 임의 변경하지 않았다. 실행/접속 및 GameMode override 방법은 SERVER_ARCHITECTURE.md를 따른다.
+
+재현 명령은 프로젝트 폴더 기준이다. 기존 기능 검증 옵션은 그대로 유지한다.
+
+```powershell
+python .\Scripts\Server\run_network_suite.py --equipment --render-client1 --port 17801
+python .\Scripts\Server\run_network_suite.py --equipment --lag 120 --loss 3 --port 17802
+python .\Scripts\Server\run_network_suite.py --port 17803
+python .\Scripts\Server\run_network_suite.py --lag 120 --loss 3 --port 17804
+```
+
+서버와 각 클라이언트에 `-NMNetTest -NMEquipmentTest`가 명시된 개발 검사에서만 장비 테스트 RPC/카메라/입력 주입을 실행한다. 기존 박물관 맵을 저장하지 않는다. 결과·명령행·소스/DLL 해시·캡처는 `Saved/EquipmentNetwork`에 저장한다. 실행기는 이번 실행에서 생성한 프로세스만 종료한다.
+
+아래는 장비 확장 **이전의 1차 서버 구현 당시 기록**이다. 최신 장비 확장의 결과와 구분하여 보존한다.
 
 ## 빌드 환경 및 결과
 
@@ -48,9 +173,9 @@
 - 최종 GPU 채팅 UI: 실제 렌더링 화면을 확인했고, Slate Enter 이벤트로 한글 메시지를 서버에 전송한 뒤 수신했다. 글꼴/배경 대비와 입력창 표시를 확인했다.
 - 기존 박물관 맵: 수정하지 않은 `/Game/Redesign/Maps/L_GrandMuseum`에서 3개 실제 클라이언트의 맵 로드·Pawn 배정과 서버 인원 3을 확인했다. 이 검사는 접속/스폰 검사이며 전체 박물관 동선의 3인 수동 검수는 아니다.
 
-## 최종 실행 기록
+## 1차 서버 구현 당시 실행 기록
 
-아래 세 실행은 모두 같은 최종 DLL에서 성공했다. 결과 경로는 프로젝트 폴더 기준이다.
+아래 세 실행은 당시의 같은 DLL에서 성공했다. 결과 경로는 프로젝트 폴더 기준이다.
 
 | 실행 | 결과 | 실제 결과 파일 |
 | --- | --- | --- |

@@ -102,6 +102,10 @@ void ANMGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 #if !UE_BUILD_SHIPPING
-    if (GetNetMode() == NM_DedicatedServer && FParse::Param(FCommandLine::Get(), TEXT("NMNetTest"))) TickNetworkProbe();
+    if (GetNetMode() == NM_DedicatedServer && FParse::Param(FCommandLine::Get(), TEXT("NMNetTest")))
+    {
+        if (FParse::Param(FCommandLine::Get(), TEXT("NMEquipmentTest"))) TickEquipmentProbe();
+        else TickNetworkProbe();
+    }
 #endif
 }

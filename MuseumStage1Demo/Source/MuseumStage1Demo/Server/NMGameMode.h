@@ -29,6 +29,7 @@ private:
     int32 ChatSequence = 0;
     // Development-only integration probe. No client can enable this on a running server.
     void TickNetworkProbe();
+    void TickEquipmentProbe();
     int32 ProbePhase = 0;
     double ProbeDeadline = 0;
     double ProbeSettleDeadline = 0;
