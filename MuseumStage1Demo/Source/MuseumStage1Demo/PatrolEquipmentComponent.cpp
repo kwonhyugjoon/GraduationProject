@@ -1,4 +1,5 @@
 #include "PatrolEquipmentComponent.h"
+#include "PatrolEquipmentAnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -41,8 +42,19 @@ struct FEquipmentClearance
 
 UPatrolEquipmentComponent::UPatrolEquipmentComponent()
 {
+    SetIsReplicatedByDefault(true);
     PrimaryComponentTick.bCanEverTick = true;
     PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
+    WorldItems.SetNum(3);
+    WorldItems[0].Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Server/Equipment/SM_PatrolFlashlightWorld.SM_PatrolFlashlightWorld")));
+    WorldItems[0].bHasLight = true;
+    WorldItems[0].CarryPose = EPatrolCarryPose::Flashlight;
+    // Pivot measured from the original mitten geometry, not the wrist joint.
+    WorldItems[0].GripOffset = FTransform(FRotator(0, 0, -90), PatrolGrip::RightPalm);
+    WorldItems[1].Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Server/Equipment/SM_PatrolNotebookWorld.SM_PatrolNotebookWorld")));
+    WorldItems[1].CarryPose = EPatrolCarryPose::Notebook;
+    // Right palm holds the +Y edge, left palm follows the opposite book edge.
+    WorldItems[1].GripOffset = FTransform(FRotator(0, 0, -90), PatrolGrip::RightPalm + FVector(0, 0, -12));
 }
 
 void UPatrolEquipmentComponent::BeginPlay()
@@ -50,7 +62,35 @@ void UPatrolEquipmentComponent::BeginPlay()
     Super::BeginPlay();
     Character = Cast<ACharacter>(GetOwner());
     if (!Character) return;
-    if (GetNetMode() == NM_DedicatedServer) { SetComponentTickEnabled(false); return; }
+    if (Character->HasAuthority())
+    {
+        ReplicatedEquipment.Slot = IsValidSlot(HandSlot) ? HandSlot : 1;
+        ReplicatedEquipment.bLightOn = bFlashlightOn;
+    }
+    if (GetNetMode() == NM_DedicatedServer)
+    {
+        // Movement/collision/interaction are capsule-authoritative; the reused
+        // locomotion clips have no root motion and need no server bone evaluation.
+        TArray<USkeletalMeshComponent*> ServerBodies;
+        Character->GetComponents(ServerBodies);
+        for (auto* Mesh : ServerBodies)
+        {
+            Mesh->bPauseAnims = true;
+            Mesh->SetComponentTickEnabled(false);
+        }
+        SetComponentTickEnabled(false);
+        return;
+    }
+    if (USkeletalMeshComponent* WorldBody = Character->GetMesh())
+    {
+        auto* PoseClass = LoadClass<UPatrolEquipmentAnimInstance>(nullptr,
+            TEXT("/Game/Server/Equipment/ABP_PatrolEquipmentPose.ABP_PatrolEquipmentPose_C"));
+        if (PoseClass) WorldBody->SetOverridePostProcessAnimBP(PoseClass);
+        // One full body casts the owner's world shadow. Headless FP body and
+        // baked view hands below never cast another shadow.
+        WorldBody->SetCastShadow(true);
+        WorldBody->SetCastHiddenShadow(true);
+    }
     Camera = Character->FindComponentByClass<UCameraComponent>();
     TArray<USkeletalMeshComponent*> Meshes;
     Character->GetComponents(Meshes);
@@ -102,22 +142,21 @@ void UPatrolEquipmentComponent::BeginPlay()
     FlashlightBeam->SetVisibility(false);
     FlashlightBeam->RegisterComponent();
     DisplayedHandSlot = HandSlot;
+    CreateWorldEquipment();
+    ApplyEquipmentState(ReplicatedEquipment);
     RefreshEquipment();
 }
 
 void UPatrolEquipmentComponent::SelectHandSlot(int32 Slot)
 {
-    if (Slot < 1 || Slot > 3 || Slot == HandSlot) return;
-    HandSlot = Slot;
-    if (Slot != 2) bManualReading = false;
-    RefreshFlashlight();
+    if (!IsValidSlot(Slot) || Slot == HandSlot) return;
+    RequestEquipment(Slot, bFlashlightOn);
 }
 
 void UPatrolEquipmentComponent::ToggleFlashlight()
 {
     if (HandSlot != 1) return;
-    bFlashlightOn = !bFlashlightOn;
-    RefreshFlashlight();
+    RequestEquipment(HandSlot, !bFlashlightOn);
 }
 
 void UPatrolEquipmentComponent::ToggleManualReading()
@@ -159,7 +198,7 @@ void UPatrolEquipmentComponent::UpdateEquipmentTransition(float DeltaTime)
 {
     if (DisplayedHandSlot != HandSlot)
     {
-        if (DisplayedHandSlot == 3) SwitchDisplayedEquipment();
+        if (DisplayedHandSlot >= 3) SwitchDisplayedEquipment();
         else TransitionState = EEquipmentTransition::Unequipping;
     }
     else if (TransitionState == EEquipmentTransition::Unequipping)
@@ -191,7 +230,7 @@ void UPatrolEquipmentComponent::UpdateEquipmentTransition(float DeltaTime)
 void UPatrolEquipmentComponent::SwitchDisplayedEquipment()
 {
     DisplayedHandSlot = HandSlot;
-    const bool bHasHeldItem = DisplayedHandSlot != 3;
+    const bool bHasHeldItem = DisplayedHandSlot < 3;
     LowerProgress = bHasHeldItem ? 1.f : 0.f;
     TransitionState = bHasHeldItem ? EEquipmentTransition::Equipping : EEquipmentTransition::Idle;
     RefreshEquipment();
@@ -230,7 +269,12 @@ bool UPatrolEquipmentComponent::WantsFlashlightBeam() const
 void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-    if (!Character || !Character->IsLocallyControlled() || !Camera || !ViewRoot) return;
+    if (!Character || GetNetMode() == NM_DedicatedServer) return;
+    UpdateWorldEquipment(DeltaTime);
+    const bool bLocal = Character->IsLocallyControlled();
+    if (HandFill) HandFill->SetVisibility(bLocal);
+    if (!bLocal) { if (FlashlightBeam) FlashlightBeam->SetVisibility(false); return; }
+    if (!Camera || !ViewRoot) return;
     APlayerController* PC = Cast<APlayerController>(Character->GetController());
     if (!PC) return;
     if (PC->WasInputKeyJustPressed(EKeys::One)) SelectHandSlot(1);
@@ -256,7 +300,7 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 void UPatrolEquipmentComponent::UpdateEquipmentView(float DeltaTime)
 {
     BobPhase += DeltaTime * (bSprinting ? 12.f : 8.f);
-    if (DisplayedHandSlot == 3 && TransitionState == EEquipmentTransition::Idle)
+    if (DisplayedHandSlot >= 3 && TransitionState == EEquipmentTransition::Idle)
     {
         WallRetraction = 0.0;
         WallProximity = 0.0;

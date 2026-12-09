@@ -8,6 +8,11 @@
       "Name": "MuseumStage1Demo",
       "Type": "Runtime",
       "LoadingPhase": "Default"
+    },
+    {
+      "Name": "MuseumStage1DemoEditor",
+      "Type": "Editor",
+      "LoadingPhase": "Default"
     }
   ],
   "Plugins": [

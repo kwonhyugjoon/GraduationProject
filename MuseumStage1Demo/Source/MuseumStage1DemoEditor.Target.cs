@@ -9,5 +9,6 @@ public class MuseumStage1DemoEditorTarget : TargetRules
         DefaultBuildSettings = BuildSettingsVersion.V6;
         IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_7;
         ExtraModuleNames.Add("MuseumStage1Demo");
+        ExtraModuleNames.Add("MuseumStage1DemoEditor");
     }
 }

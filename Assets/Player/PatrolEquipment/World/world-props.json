@@ -1,0 +1,32 @@
+{
+  "Flashlight": {
+    "vertices": 736,
+    "faces": 438,
+    "materials": [
+      "Equipment_Rubber",
+      "Equipment_Metal",
+      "Equipment_Brass",
+      "Equipment_Lens"
+    ],
+    "grip": [
+      38,
+      -14,
+      -15.5
+    ]
+  },
+  "Notebook": {
+    "vertices": 1556,
+    "faces": 3020,
+    "materials": [
+      "Equipment_Cover",
+      "Equipment_Paper",
+      "Equipment_Brass",
+      "Equipment_Label"
+    ],
+    "grip": [
+      46.2,
+      0,
+      -13
+    ]
+  }
+}
