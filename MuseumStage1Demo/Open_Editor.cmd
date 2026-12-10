@@ -6,4 +6,4 @@ if not exist "%UE_EDITOR%" (
   pause
   exit /b 1
 )
-start "Museum Stage 1 Editor" "%UE_EDITOR%" "%~dp0MuseumStage1Demo.uproject" /Game/Stage1/Maps/L_MuseumStage1 -nosplash
+start "Museum Stage 1 Editor" "%UE_EDITOR%" "%~dp0MuseumStage1Demo.uproject" -nosplash

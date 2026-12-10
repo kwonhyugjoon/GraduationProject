@@ -7,6 +7,15 @@ import unreal
 
 review=Path(unreal.Paths.project_dir())/'Saved/Review'
 views=[
+    ('42_Marine_Fossil_Case',(-2510,2290,154),(-2525,2580,125)),
+    ('43_Ammonite_Display',(-1010,2000,94),(-804,2475,192)),
+    ('44_Wall_Mounted_Handaxe',(-2745,753,94),(-3054,650,192)),
+    ('45_Upper_Adze_And_Fanlight',(-3540,2544,594),(-3663,2915,760)),
+    ('46_Upper_Archaeology_Cases',(-3300,2286,594),(-3300,2540,632)),
+    ('47_Facade_Fanlight',(-1200,-3650,314),(-1220,-3075,677)),
+    ('48_Upper_Window_Profiles',(-4380,-2316,594),(-4730,-2420,825)),
+    ('50_Savannah_Sign_Clearance',(-4140,-1810,594),(-4730,-1665,848)),
+    ('49_Archive_Fossil_Impressions',(-145,2530,94),(56,2779,115)),
     ('34_Night_Circuit_Entrance',(-620,-2905,94),(-405,-2340,199)),
     ('35_Night_Circuit_Atrium',(-465,-1250,94),(75,650,438)),
     ('36_Night_Gallery_Flashlight_Off',(1980,-710,94),(2390,110,360)),

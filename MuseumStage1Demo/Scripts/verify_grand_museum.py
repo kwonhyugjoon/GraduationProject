@@ -120,6 +120,10 @@ def check_specimen_shelves(game,pawn):
 
     static=unreal.GameplayStatics.get_all_actors_with_tag(game,'Presentation.StaticSpecimen')
     assert len(static)==len(layout()['exhibits'])
+    distinct_meshes={item.get_component_by_class(unreal.StaticMeshComponent)
+                    .get_editor_property('static_mesh').get_path_name() for item in static}
+    assert len(distinct_meshes)==len(static),(len(distinct_meshes),len(static))
+    report['cases']['unique_exhibit_meshes']=len(distinct_meshes)
     assert not unreal.GameplayStatics.get_all_actors_with_tag(game,'Prototype.Exhibit.PteranodonMount')
     report['cases']['static_exhibits_in_play']=len(static)
 

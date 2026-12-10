@@ -27,6 +27,8 @@ GraduationProject/
 3. 저장소 최상위에서 `git lfs install --local`을 실행한 뒤 `git lfs pull`로 에셋을 받습니다.
 4. 한글이 없는 경로에 저장소를 두고 `MuseumStage1Demo/MuseumStage1Demo.uproject`를 엽니다. 모듈 빌드 안내가 나오면 빌드한 뒤 Play를 누릅니다.
 
+`main`의 기본 맵은 발표용 박물관입니다. Windows의 `Open_Editor.cmd`와 `Run_FirstPerson.cmd`도 같은 기본 맵을 사용합니다.
+
 첫 실행에는 셰이더와 캐시를 다시 만드는 시간이 필요합니다.
 
 | 입력 | 동작 |

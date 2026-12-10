@@ -116,6 +116,7 @@ void ATyrannoPursuer::Step(float Dt)
     Elapsed += Dt;
     BlendTime += Dt;
     TurnCooldown = FMath::Max(0.f, TurnCooldown - Dt);
+    ChaseRetryDelay = FMath::Max(0.f, ChaseRetryDelay - Dt);
     if (Pattern == ETyrannoPattern::Exhibit)
     {
         const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
@@ -135,7 +136,7 @@ void ATyrannoPursuer::Step(float Dt)
     }
 
     FVector Detected;
-    if (SeesMovingPlayer(Detected))
+    if (ChaseRetryDelay <= 0.f && SeesMovingPlayer(Detected))
     {
         TargetSeen = Detected;
         TargetMemory = 1.65f;
@@ -150,6 +151,7 @@ void ATyrannoPursuer::Step(float Dt)
     switch (Pattern)
     {
     case ETyrannoPattern::Patrol:
+    {
         if (TargetMemory > 0.f)
         {
             SetPattern(ETyrannoPattern::Chase);
@@ -171,8 +173,11 @@ void ATyrannoPursuer::Step(float Dt)
                 break;
             }
         }
+        const FVector PreviousOrigin = GetActorLocation();
         WalkPattern(Dt, PatrolPoints[PatrolIndex], WalkSpeed, 68.f, true);
+        RecordPatrolProgress(Dt, PreviousOrigin);
         break;
+    }
 
     case ETyrannoPattern::Chase:
         ChasePattern(Dt);
@@ -229,6 +234,7 @@ void ATyrannoPursuer::Step(float Dt)
         if (Elapsed >= StunLength)
         {
             TargetMemory = 0.f;
+            bRecoveringPatrol = false;
             BackAwayEntry = GetActorLocation();
             BackAwayTarget = ActionStart.GetLocation();
             BackAwayYaw = FMath::RoundToFloat(ActionStart.Rotator().Yaw / 90.f) * 90.f;
@@ -287,6 +293,15 @@ bool ATyrannoPursuer::IsClear(const FVector& Position, float Yaw, float HalfWidt
             ECC_Visibility, FCollisionShape::MakeBox(FVector(130,FMath::Min(HalfWidth, 111.f),70)), Query);
 }
 
+bool ATyrannoPursuer::IsTorsoPathClear(const FVector& From, const FVector& To, float Radius) const
+{
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(TyrannoTorsoPath), false, this);
+    if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0)) Query.AddIgnoredActor(Player);
+    const FVector Offset(0, 0, 146);
+    return !GetWorld()->SweepTestByChannel(From + Offset, To + Offset,
+        FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), Query);
+}
+
 void ATyrannoPursuer::DismountPattern(float Dt)
 {
     const float Distance = FMath::Min(Elapsed * WalkSpeed, ExitDistance);
@@ -332,18 +347,21 @@ void ATyrannoPursuer::BackAwayPattern(float Dt)
     const float Yaw = GetActorRotation().Yaw;
     const float AlignmentTime = FMath::Max(.65f, FVector::Dist2D(BackAwayEntry, BackAwayTarget) / 114.f);
     const FVector LaneForward = Forward(BackAwayYaw);
-    const FVector Next = Elapsed < AlignmentTime ?
+    const FVector Next = Elapsed < AlignmentTime || bRecoveringPatrol ?
         FMath::Lerp(BackAwayEntry, BackAwayTarget, Smooth(Elapsed / AlignmentTime)) :
         Origin - LaneForward * (WalkSpeed * Dt);
     const float NextYaw = TurnBy(Yaw, BackAwayYaw, 63.f * Dt);
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(TyrannoBackAway), false, this);
-    if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0)) Query.AddIgnoredActor(Player);
-    const FVector AtTorso(0,0,146);
-    if (!GetWorld()->SweepTestByChannel(Origin + AtTorso, Next + AtTorso,
-            FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(82.f), Query))
+    if (IsTorsoPathClear(Origin, Next, 82.f))
     {
         SetActorLocationAndRotation(Next, FRotator(0,NextYaw,0));
         GaitPhase = FMath::Fmod(GaitPhase - Dt / Walk->GetPlayLength() + 1.f, 1.f);
+    }
+    if (bRecoveringPatrol && Elapsed >= AlignmentTime)
+    {
+        const int32 BlockedWaypoint = PatrolIndex;
+        WallNormal = FVector::ZeroVector;
+        EnterPatrol(false, BlockedWaypoint);
+        return;
     }
     if (Elapsed > AlignmentTime + .5f)
     {
@@ -366,10 +384,12 @@ void ATyrannoPursuer::BackAwayPattern(float Dt)
     }
 }
 
-void ATyrannoPursuer::EnterPatrol(bool bKeepNextPoint)
+void ATyrannoPursuer::EnterPatrol(bool bKeepNextPoint, int32 SkippedPoint)
 {
     Action = nullptr;
     bUseActionRoot = false;
+    bRecoveringPatrol = false;
+    PatrolProgressTime = 0.f;
     SpeedBlend = 0.f;
     SpeedNow = WalkSpeed;
     if (bKeepNextPoint)
@@ -377,19 +397,95 @@ void ATyrannoPursuer::EnterPatrol(bool bKeepNextPoint)
         SetPattern(ETyrannoPattern::Patrol);
         return;
     }
+    const FVector Origin = GetActorLocation();
     float Best = TNumericLimits<float>::Max();
+    int32 BestReachable = INDEX_NONE;
     for (int32 i = 0; i < PatrolPoints.Num(); ++i)
     {
-        const FVector To = PatrolPoints[i] - GetActorLocation();
+        if (i == SkippedPoint) continue;
+        const FVector To = PatrolPoints[i] - Origin;
         const float Facing = FVector::DotProduct(GetActorForwardVector(), To.GetSafeNormal2D());
         const float Score = To.Size2D() + 310.f * (1.f - Facing);
-        if (Score < Best)
+        // Only select a nearby point on this side of the wall or closed exhibit.
+        if (Score < Best && IsTorsoPathClear(Origin, PatrolPoints[i], 108.f))
         {
             Best = Score;
-            PatrolIndex = i;
+            BestReachable = i;
         }
     }
+    if (BestReachable != INDEX_NONE) PatrolIndex = BestReachable;
     SetPattern(ETyrannoPattern::Patrol);
+}
+
+void ATyrannoPursuer::RememberClearLane(const FVector& Position)
+{
+    if (!ClearLanes.IsEmpty())
+    {
+        const double Gap = FVector::DistSquared2D(ClearLanes.Last(), Position);
+        if (Gap < FMath::Square(96.f)) return;
+        if (Gap > FMath::Square(650.f)) ClearLanes.Reset();
+    }
+    if (ClearLanes.Num() == 12) ClearLanes.RemoveAt(0);
+    ClearLanes.Add(Position);
+}
+
+void ATyrannoPursuer::RecordPatrolProgress(float Dt, const FVector& PreviousOrigin)
+{
+    if (PatrolProgressTime <= 0.f) PatrolProgressOrigin = PreviousOrigin;
+    PatrolProgressTime += Dt;
+    if (PatrolProgressTime < 2.45f) return;
+    PatrolProgressTime = 0.f;
+    if (FVector::DistSquared2D(GetActorLocation(), PatrolProgressOrigin) < FMath::Square(100.f))
+    {
+        RecoverBlockedPatrol();
+    }
+}
+
+void ATyrannoPursuer::RecoverBlockedPatrol()
+{
+    const FVector Origin = GetActorLocation();
+    const float Yaw = GetActorRotation().Yaw;
+    const auto CanRetreatTo = [this, &Origin, Yaw](const FVector& Point)
+    {
+        const double Distance = FVector::DistSquared2D(Point, Origin);
+        return Distance >= FMath::Square(145.f) && Distance <= FMath::Square(530.f) &&
+            IsTorsoPathClear(Origin, Point) && IsClear(Point, Yaw, 114.f);
+    };
+    const FVector* Recorded = nullptr;
+    for (int32 i = ClearLanes.Num() - 1; i >= 0; --i)
+    {
+        if (CanRetreatTo(ClearLanes[i]))
+        {
+            Recorded = &ClearLanes[i];
+            break;
+        }
+    }
+    FVector Retreat = Recorded ? *Recorded : Origin;
+    if (!Recorded)
+    {
+        for (float Direction : {180.f, 135.f, -135.f, 90.f, -90.f})
+        {
+            const FVector Candidate = Origin + Forward(Yaw + Direction) * 340.f;
+            if (CanRetreatTo(Candidate))
+            {
+                Retreat = Candidate;
+                break;
+            }
+        }
+    }
+    TargetMemory = 0.f;
+    ChaseRetryDelay = 2.6f;
+    if (Retreat.Equals(Origin))
+    {
+        EnterPatrol(false, PatrolIndex);
+        return;
+    }
+    BackAwayEntry = Origin;
+    BackAwayTarget = Retreat;
+    BackAwayYaw = Yaw;
+    bRecoveringPatrol = true;
+    UE_LOG(LogTemp, Log, TEXT("Tyranno recovering from a blocked patrol approach."));
+    SetPattern(ETyrannoPattern::BackAway);
 }
 
 void ATyrannoPursuer::WalkPattern(float Dt, const FVector& Target, float Speed, float TurnRate, bool bCanBackUp)
@@ -410,6 +506,7 @@ void ATyrannoPursuer::WalkPattern(float Dt, const FVector& Target, float Speed, 
         {
             SetActorLocationAndRotation(Next, FRotator(0,NextYaw,0));
             LastSafe = Next;
+            RememberClearLane(Next);
             GaitPhase = FMath::Fmod(GaitPhase + Dt * Travel / FMath::Max(WalkSpeed * Dt, .001f) / Walk->GetPlayLength(), 1.f);
             bMoved = true;
             break;
@@ -471,13 +568,21 @@ void ATyrannoPursuer::ChasePattern(float Dt)
     {
         if (!TryWallImpact())
         {
+            // A blocked chase must make progress on patrol before acquiring the same target again.
+            TargetMemory = 0.f;
+            ChaseRetryDelay = RunStop ? RunStop->GetPlayLength() + 2.2f : 2.2f;
             if (RunStop) BeginAction(ETyrannoPattern::RunStop, RunStop, false);
-            else EnterPatrol();
+            else
+            {
+                EnterPatrol();
+                RecoverBlockedPatrol();
+            }
         }
         return;
     }
     SetActorLocationAndRotation(Next, FRotator(0,NextYaw,0));
     LastSafe = Next;
+    RememberClearLane(Next);
     const float Rate = FMath::Lerp(1.f / Walk->GetPlayLength(), 1.f / Run->GetPlayLength(), SpeedBlend);
     GaitPhase = FMath::Fmod(GaitPhase + Rate * Dt, 1.f);
 }
@@ -495,6 +600,17 @@ bool ATyrannoPursuer::FindWall(float Distance, FHitResult& Hit) const
         if (GetWorld()->LineTraceSingleByChannel(Candidate, Origin, Origin + Direction * Distance, ECC_Visibility, Query)
             && FMath::Abs(Candidate.ImpactNormal.Z) < .18f)
         {
+            // A case or bench in the way calls for a stop. Wall impact requires the
+            // same vertical surface to continue above the furniture.
+            const FVector UpperOrigin = Origin + FVector(0, 0, 171);
+            FHitResult Upper;
+            if (!GetWorld()->LineTraceSingleByChannel(Upper, UpperOrigin, UpperOrigin + Direction * Distance,
+                    ECC_Visibility, Query) ||
+                FVector::DotProduct(Upper.ImpactNormal, Candidate.ImpactNormal) < .94f ||
+                FMath::Abs(FVector::DotProduct(Upper.ImpactPoint - Candidate.ImpactPoint, Candidate.ImpactNormal)) > 25.f)
+            {
+                continue;
+            }
             const float Approach = FVector::DotProduct(-Candidate.ImpactNormal, GetActorForwardVector());
             const float Score = Candidate.Distance + FMath::Abs(Angle) * 1.3f - Approach * 115.f;
             if (Score < Best)
@@ -523,8 +639,19 @@ bool ATyrannoPursuer::TryWallImpact()
     FVector Anchor = GetActorLocation();
     Anchor += WallNormal * (WallPlane - FVector::DotProduct(Anchor, WallNormal) - HitPlaneDistance);
     Anchor.Z = FloorAt(Anchor, GetActorLocation().Z);
-    BeginAction(ETyrannoPattern::WallImpact, bLeft ? HitLeft : HitRight, true);
-    ActionAnchor = FTransform(FRotator(0,ClipYaw,0), Anchor);
+    UAnimSequence* Clip = bLeft ? HitLeft : HitRight;
+    const FTransform ProposedAnchor(FRotator(0, ClipYaw, 0), Anchor);
+    FVector Previous = GetActorLocation();
+    for (int32 i = 1; i <= 12; ++i)
+    {
+        const float Time = Clip->GetPlayLength() * i / 12.f;
+        const FVector Point = FMath::Lerp(GetActorLocation(),
+            (RootDelta(Clip, Time) * ProposedAnchor).GetLocation(), Smooth(Time / .43f));
+        if (!IsTorsoPathClear(Previous, Point, 78.f)) return false;
+        Previous = Point;
+    }
+    BeginAction(ETyrannoPattern::WallImpact, Clip, true);
+    ActionAnchor = ProposedAnchor;
     return true;
 }
 
@@ -606,7 +733,9 @@ void ATyrannoPursuer::ActionPattern(float Dt)
         SetPattern(ETyrannoPattern::Chase);
         return;
     }
+    const bool bRecoverFromStop = Pattern == ETyrannoPattern::RunStop && ChaseRetryDelay > 0.f;
     EnterPatrol(bScrape && !ScrapePatrolEntry.IsNearlyZero());
+    if (bRecoverFromStop) RecoverBlockedPatrol();
 }
 
 void ATyrannoPursuer::PreparePose()

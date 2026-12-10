@@ -150,7 +150,7 @@ def architecture_mesh(name,slots,refresh=False):
 
 
 plan = layout()
-architectural_models={'SoftBlock','ArchPanel'}
+architectural_models={'SoftBlock','ArchPanel','ReliefFrame','Fanlight','FlutedPier','ShellCrest'}
 meshes = {key:unreal.load_asset('/Engine/BasicShapes/'+key)
           for key in {p['mesh'] for p in plan['parts']}-architectural_models}
 materials = {key:unreal.load_asset('/Game/Stage1/Materials/M_'+('GalleryFloor' if key=='gallery_floor' else key))
@@ -165,6 +165,8 @@ palette={
     'Bone':(.48,.356,.23),'Matrix':(.061,.093,.122),'Clay':(.41,.165,.070),
     'Flint':(.125,.173,.204),'Ochre':(.64,.394,.172),'Band':(.20,.075,.044),
     'Shell':(.57,.466,.309),'Ivory':(.72,.545,.30),
+    'StoneGrey':(.295,.31,.285),'Copper':(.108,.294,.21),
+    'Limestone':(.63,.59,.51),'Reveal':(.29,.234,.176),'FanGlass':(.026,.059,.101),
 }
 surfaces={key:matte_surface('M_Demo'+key,tint) for key,tint in palette.items()}
 for key in sorted(architectural_models):
@@ -173,7 +175,7 @@ assert all(meshes.values()) and all(materials.values()), [k for k,a in (meshes |
 specimens={name:architecture_mesh(name,surfaces,refresh=True)
            for name in sorted({'SM_DemoSmallBone',*(item['mesh'] for item in plan['exhibits'])})}
 for item in plan['exhibits']:
-    display=spawn(unreal.StaticMeshActor,item['name'],'Exhibits',item['p'],rot(yaw=item['yaw']),
+    display=spawn(unreal.StaticMeshActor,item['name'],'Exhibits',item['p'],rot(yaw=item['yaw'],roll=item['roll']),
                   tags=('Presentation.StaticSpecimen',))
     display.set_actor_scale3d(unreal.Vector(*([item['scale']]*3)))
     component=display.get_component_by_class(unreal.StaticMeshComponent)
@@ -234,7 +236,9 @@ for entry in plan['signs']:
     actor = spawn(unreal.TextRenderActor,entry['name'],'Wayfinding',entry['p'],rot(yaw=entry['yaw']))
     label = actor.get_component_by_class(unreal.TextRenderComponent)
     label.set_text(unreal.Text(entry['label']))
-    label.set_world_size(16 if len(entry['label'])>17 else 20)
+    width, height = entry['w'], entry['h']
+    cap=16 if len(entry['label'])>17 else 20
+    label.set_world_size(min(cap,width/(.64*len(entry['label'])),height*.75))
     label.set_horizontal_alignment(unreal.HorizTextAligment.EHTA_CENTER)
     label.set_vertical_alignment(unreal.VerticalTextAligment.EVRTA_TEXT_CENTER)
     label.set_text_render_color(unreal.Color(235,215,168,255))
@@ -303,6 +307,6 @@ report = ROOT / 'Saved/Validation/Grand_Museum_Layout.json'
 report.parent.mkdir(parents=True, exist_ok=True)
 report.write_text(json.dumps(dict(map=MAP,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
     geometry=len(plan['parts']),batches=counts,lights=len(plan['lights']),marks=plan['marks'],
-    static_specimens=len(plan['exhibits']), specimen_types=len(specimens)-1, amenities=plan['amenities'], fixtures=plan['fixtures'],
+    static_specimens=len(plan['exhibits']), specimen_types=len(specimens)-1, exhibits=plan['exhibits'], amenities=plan['amenities'], fixtures=plan['fixtures'],
     planned_scrape_seconds=PLANNED_SCRAPE_SECONDS),indent=2), encoding='utf8')
 unreal.log('GRAND_MUSEUM_SAVED ' + MAP)

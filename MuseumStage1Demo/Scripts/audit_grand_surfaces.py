@@ -66,10 +66,32 @@ for piece in plan['parts']:
         relief_layers[piece['name'].rsplit('_',1)[0]].add(piece['size'][1])
 flat_faces=[name for name in plan['relief_faces'] if len(relief_layers[name])<4]
 hides_without_floor=[name for name,(x,y,_) in upper_hide_candidates() if not has_floor(x,y)]
-passed=not (overlaps or join_failures or capital_failures or flat_faces or hides_without_floor)
+# Check signs against the depth of every new moulding in the sign's own plane.
+ornament_types={'ReliefFrame','Fanlight','FlutedPier','ShellCrest'}
+ornaments=[piece for piece in plan['parts'] if piece['mesh'] in ornament_types]
+occluded_signs=[]
+for sign in plan['signs']:
+    sx,sy,sz=sign['p']
+    angle=math.radians(sign['yaw'])
+    nx,ny=math.cos(angle),math.sin(angle)
+    for piece in ornaments:
+        x,y,z=piece['p']
+        w,d,h=piece['size']
+        if abs(z-sz)>(sign['h']+h)/2:
+            continue
+        direction=math.radians(piece['r'][1])-angle
+        c,k=abs(math.cos(direction)),abs(math.sin(direction))
+        normal=(x-sx)*nx+(y-sy)*ny
+        tangent=-(x-sx)*ny+(y-sy)*nx
+        depth=(c*w+k*d)/2
+        span=(k*w+c*d)/2
+        if -depth+4<normal<depth+65 and abs(tangent)<span+sign['w']/2:
+            occluded_signs.append((sign['name'],piece['name']))
+passed=not (overlaps or join_failures or capital_failures or flat_faces or hides_without_floor or occluded_signs)
 out.write_text(json.dumps(dict(passed=passed,axis_aligned_box_tops=sum(map(len,planes.values())),
     overlapping_top_faces=overlaps,wall_edge_samples=wall_checks,misaligned_wall_edges=join_failures,
     column_capitals=capital_checks,exposed_capitals=capital_failures,relief_faces=len(plan['relief_faces']),
-    flat_faces=flat_faces,upper_hide_candidates=len(upper_hide_candidates())),
+    flat_faces=flat_faces,upper_hide_candidates=len(upper_hide_candidates()),
+    decoration_sign_checks=len(plan['signs']),occluded_signs=occluded_signs),
     indent=2),encoding='utf-8')
-assert passed,(overlaps,join_failures,capital_failures,flat_faces,hides_without_floor)
+assert passed,(overlaps,join_failures,capital_failures,flat_faces,hides_without_floor,occluded_signs)

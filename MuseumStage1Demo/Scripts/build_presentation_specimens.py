@@ -7,6 +7,11 @@ import sys
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from grand_museum_layout import layout
+from museum_exhibit_geometry import collection
+from museum_architecture import modules
+
 
 destination = Path(sys.argv[sys.argv.index('--') + 1])
 destination.mkdir(parents=True, exist_ok=True)
@@ -17,6 +22,8 @@ for name, color in {
     'Bone':(.55,.43,.28,1), 'Matrix':(.13,.16,.19,1), 'Clay':(.45,.18,.09,1),
     'Flint':(.17,.23,.28,1), 'Ochre':(.64,.41,.19,1), 'Band':(.23,.09,.05,1),
     'Shell':(.72,.61,.45,1), 'Ivory':(.78,.65,.44,1),
+    'StoneGrey':(.36,.39,.37,1), 'Copper':(.16,.38,.27,1),
+    'Limestone':(.66,.62,.55,1), 'Reveal':(.28,.22,.18,1), 'FanGlass':(.032,.079,.113,1),
 }.items():
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = color
@@ -267,4 +274,11 @@ records=[export(name, build) for name,build in (
     ('SM_DemoTracks',track_cast),('SM_DemoWing',fossil_wing),('SM_DemoEggs',eggs),
     ('SM_DemoFeather',feather),('SM_DemoStrata',stratigraphy),('SM_DemoSmallBone',tapered_bone),
     ('SM_DemoSoftBlock',rounded_block),('SM_DemoArchPanel',arched_panel))]
+existing={model['asset'] for model in records}
+recipes=collection(materials) | modules(materials)
+requested={e['mesh'] for e in layout()['exhibits']}
+requested.update('SM_Demo'+name for name in modules(materials))
+for name in sorted(requested-existing):
+    records.append(export(name,recipes[name.removeprefix('SM_Demo')]))
+
 (destination/'Specimen_Meshes.json').write_text(json.dumps(records,indent=2),encoding='utf-8')

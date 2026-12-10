@@ -124,7 +124,11 @@ private:
     bool SeesMovingPlayer(FVector& Position) const;
     bool IsClear(const FVector& Position, float Yaw, float HalfWidth = 150.f) const;
     bool IsRootPathClear(UAnimSequence* Clip) const;
-    void EnterPatrol(bool bKeepNextPoint = false);
+    void EnterPatrol(bool bKeepNextPoint = false, int32 SkippedPoint = INDEX_NONE);
+    bool IsTorsoPathClear(const FVector& From, const FVector& To, float Radius = 87.f) const;
+    void RecordPatrolProgress(float Dt, const FVector& PreviousOrigin);
+    void RecoverBlockedPatrol();
+    void RememberClearLane(const FVector& Position);
     void PreparePose();
     void EvaluatePose(float Dt);
     void SampleClip(UAnimSequence* Clip, float Seconds, TArray<FTransform>& Out) const;
@@ -159,6 +163,8 @@ private:
     FVector TargetSeen = FVector::ZeroVector;
     FVector WallNormal = FVector::ZeroVector;
     FVector LastSafe = FVector::ZeroVector;
+    FVector PatrolProgressOrigin = FVector::ZeroVector;
+    TArray<FVector> ClearLanes;
     double WallPlane = 0.0;
     float Elapsed = 0.f;
     float GaitPhase = 0.f;
@@ -168,10 +174,13 @@ private:
     float TargetMemory = 0.f;
     float NoTargetTime = 0.f;
     float TurnCooldown = 0.f;
+    float ChaseRetryDelay = 0.f;
+    float PatrolProgressTime = 0.f;
     float ReturnZ = 0.f;
     float DismountDropDistance = -1.f;
     float BackAwayYaw = 0.f;
     int32 PatrolIndex = 0;
     bool bUseActionRoot = false;
+    bool bRecoveringPatrol = false;
     bool bInitialized = false;
 };
