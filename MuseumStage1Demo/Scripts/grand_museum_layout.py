@@ -13,7 +13,7 @@ EXHIBIT = (380, 330, 53)
 SCRAPE = (-4605, 980, 0)
 SCRAPE_ENTRY = (-4310, 430)
 PLANNED_SCRAPE_SECONDS = 45
-DEMO_BONE = (-2665,-1418,26.3)
+DEMO_BONE = (-4007,2089,522.3)
 DEMO_RETURN = (EXHIBIT[0],EXHIBIT[1]-157,EXHIBIT[2]+4)
 # name, XY start, facing, tread count, tread depth, width, start/end heights
 STAIRS = [
@@ -72,12 +72,12 @@ ATRIUM_OPENING = [(-1020,-1335),(1020,-1335),(1125,-1230),(1125,1285),
                   (1020,1390),(-1020,1390),(-1125,1285),(-1125,-1230)]
 BONE_SPOTS = [
     ('Pterosaur_Case',(2830,1157,29),'Pterosaur'),
-    ('Lion_Platform',DEMO_BONE,'Lion'),
+    ('Lion_Platform',(-2665,-1418,26.3),'Lion'),
     ('EarlyHumans_Storage',(-2670,540,40),'EarlyHumans'),
     ('Archive_UpperBench',(-4589,2460,514),'UpperGallery'),
 ]
 UPPER_BONE_ALTERNATIVES = [
-    ('Archive_Open_Crate',(-3974,2089,540)),
+    ('Archive_Open_Crate',DEMO_BONE),
     ('Savannah_Bench',(-4617,-1465,511)),
     ('Flight_Lower_Shelf',(3550,-1097,524)),
 ]
@@ -88,7 +88,7 @@ UPPER_SPECIMEN_TABLES = [
     ('Savannah_Horn_Shelf',-4390,-310,90,'HORN CASTS','horn'),
     ('Savannah_Track_Table',-2790,-2680,180,'TRACK IMPRESSIONS','tracks'),
     ('Flight_Feather_Shelf',3625,-480,-90,'FEATHER IMPRESSIONS','feathers'),
-    ('Flight_Joint_Tray',3625,400,-90,'WING ANATOMY','wing'),
+    ('Flight_Joint_Tray',3605,400,-90,'WING ANATOMY','wing'),
 ]
 SPECIMEN_POCKETS = {
     'strata': (45,24), 'tools': (-41,24), 'horn': (24,20),
@@ -214,9 +214,12 @@ def layout():
         yaw=math.degrees(math.atan2(uy,ux))
         margin=min(39,length*.15)
         span=length-2*margin
-        bays=max(1,math.ceil(span/380))
-        step=span/bays
         for facing in faces:
+            # Reserve a single uninterrupted bay behind a wall-mounted specimen.
+            showcase=facing==-1 and name in ('West_Outer_South_0','West_Outer_North_0')
+            flight=facing==1 and name=='Staff_East_Screen_0'
+            bays=1 if showcase else max(1,math.ceil(span/380))
+            step=span/bays
             prefix=f'Relief_{name}_{facing:+d}'
             relief_faces.append(prefix)
 
@@ -234,12 +237,20 @@ def layout():
             for j in range(bays):
                 along=margin+(j+.5)*step
                 course('_Field','stone',along,step*.86,(height+115)/2,height-186,depth*.26)
-                if step>132 and depth>9:
-                    inset=facing*(thick/2+depth*.41)
+                if showcase:
+                    continue
+                if step>132 and (depth>9 or flight):
                     room_yaw=yaw+(180 if facing<0 else 0)
+                    if flight:
+                        back=facing*(thick/2+depth*.34)
+                        shape(prefix+'_Blue_Inset','ReliefInlay','window_matte',
+                              (a[0]+ux*along-uy*back,a[1]+uy*along+ux*back,base+(height+118)/2),
+                              (step*.76,2,height-222),False,room_yaw)
+                    frame_depth=20 if flight else depth
+                    inset=facing*(thick/2+frame_depth*.41)
                     shape(prefix+'_Carved_Frame','ReliefFrame','stone_light',
                           (a[0]+ux*along-uy*inset,a[1]+uy*along+ux*inset,base+(height+118)/2),
-                          (step*.76,depth*.67,height-222),False,room_yaw)
+                          (step*.76,frame_depth*.67,height-222),False,room_yaw)
                     shape(prefix+'_Crest','ShellCrest','stone_light',
                           (a[0]+ux*along-uy*inset,a[1]+uy*along+ux*inset,base+height-68),
                           (min(68,step*.23),depth*.66,29),False,room_yaw)
@@ -299,8 +310,14 @@ def layout():
         yaw=(0 if axis=='X' else 270) if facing is None else facing
         a=math.radians(yaw)
         sign(name+'_Notice',label,(x+17*math.cos(a),y+17*math.sin(a),z+217),yaw,172)
-        px,py=(x+18*math.cos(a),y+83) if axis=='X' else (x+83,y-18)
-        box(name+'_Handle','brass',(px,py,z+110),(6,6,26),False)
+        front=local_point(x,y,z,yaw-90)
+        for u in (-52,52):
+            rounded(name+'_Door_Panel','wood_dark',front(u,17,118),(91,6,157),False,yaw-90)
+            rounded(name+'_Inset','door',front(u,20,118),(79,5,142),False,yaw-90)
+        rounded(name+'_Kick_Plate','bronze',front(0,17,19),(209,5,22),False,yaw-90)
+        for h in (96,124):
+            rounded(name+'_Escutcheon','brass',front(78,25,h),(11,12,8),False,yaw-90)
+        rod(name+'_Handle','brass',front(78,31,96),front(78,31,124),5)
     def column(name,x,y,base,h,d=92,mat='stone_light'):
         box(name+'_Foot','stone_dark',(x,y,base+13),(d*1.28,d*1.28,26))
         cylinder(name+'_Shaft',mat,x,y,base+h/2,d,d,h-52)
@@ -481,10 +498,10 @@ def layout():
         for dx in (-w/2+6,w/2-6):
             for dy in (-d/2+6,d/2-6):
                 box(name+'_Corner','bronze',(x+dx,y+dy,top-29),(5,5,57),False)
-            box(name+'_Glass_End','glass',(x+dx,y,top-29),(2,d-15,54),False)
+            box(name+'_Glass_End','glass',(x+dx,y,top-29),(2,d-15,54),True)
         for dy in (-d/2+6,d/2-6):
-            box(name+'_Glass_Side','glass',(x,y+dy,top-29),(w-15,2,54),False)
-        box(name+'_Glass_Lid','glass',(x,y,top),(w-12,d-12,2),False)
+            box(name+'_Glass_Side','glass',(x,y+dy,top-29),(w-15,2,54),True)
+        box(name+'_Glass_Lid','glass',(x,y,top),(w-12,d-12,2),True)
     def display_mesh(name,mesh,position,yaw=0,scale=1.,roll=0):
         exhibits.append(dict(name=name,mesh='SM_Demo'+mesh,p=position,yaw=yaw,scale=scale,roll=roll))
     def exhibit_case(name,x,y,z,yaw,w,d,label,items,h=87,glass_height=74):
@@ -495,7 +512,7 @@ def layout():
                     y+u*math.sin(angle)+v*math.cos(angle),z+dz)
 
         def detail(suffix,mat,u,v,dz,size):
-            box(name+suffix,mat,at(u,v,dz),size,False,yaw)
+            box(name+suffix,mat,at(u,v,dz),size,mat=='glass',yaw)
 
         lower=h+5.5
         tall=lower+glass_height
@@ -523,7 +540,7 @@ def layout():
 
     def wall_panel(name,x,y,z,w,h,mat,yaw=0):
         p=local_point(x,y,z,yaw-90)
-        rounded(name+'_Recess',mat,p(0,-3,0),(w-22,16,h-21),False,yaw-90)
+        shape(name+'_Recess','ReliefInlay',mat,p(0,-3,0),(w,16,h),False,yaw-90)
         shape(name+'_Moulding','ReliefFrame','stone_light',p(0,10,0),(w,23,h),False,yaw-90)
 
     def wall_exhibit(name,mesh,x,y,z,w,h,label,yaw,scale,roll=0):
@@ -645,22 +662,30 @@ def layout():
         box('Skylight_Frame','bronze',(0,y,1047),(1818,23,22),False)
     for y in range(-1080,1900,243):
         box('Skylight_Glass','window',(0,y,1051),(1790,225,8),False)
-    for y in (-2420,-1310,-230,850,1940):
+    for y in (-2380,-1260,900,1970):
         for side in (-1,1):
             x=3742 if side>0 else WEST_WALL+48
             trim_yaw=90 if side>0 else -90
             shape('Upper_Window_Fanlight','Fanlight','stone_light',(x-side*19,y,851),
                   (365,41,158),False,trim_yaw)
-            rounded('Upper_Night_Glass','window_matte',(x-side*11,y,720),(16,323,125),False)
+            shape('Upper_Night_Glass','ReliefInlay','window_matte',(x-side*11,y,720),
+                  (352,16,146),False,trim_yaw)
             shape('Upper_Window_Lower_Frame','ReliefFrame','stone_light',(x-side*22,y,720),
                   (352,39,146),False,trim_yaw)
             for dy in (-107,107):
                 rounded('Window_Mullion','bronze',(x-side*25,y+dy,719),(12,7,122),False)
-            rounded('Window_Sill','stone',(x-side*25,y,637),(47,382,27),False)
-    locked('Visitor_Doors','VISITOR ENTRANCE','Y',-2948,0.0)
+            rounded('Window_Sill','stone',(x-side*25,y,637),(47,382,27),True)
+    locked('Visitor_Doors','VISITOR ENTRANCE','Y',-2948,0.0,facing=90)
+    for side in (-1,1):
+        x=side*126
+        shape('Entrance_Jamb','FlutedPier','stone_light',(x,-2926,138),(31,41,275))
+        rounded('Entrance_Springer','stone_light',(x,-2926,276),(44,49,14))
+    rounded('Entrance_Lintel','stone_light',(0,-2929,264),(251,51,16))
+    rounded('Entrance_Frieze','stone_dark',(0,-2912,344),(386,45,103))
+    rounded('Entrance_Crown','stone_light',(0,-2908,399),(487,73,22))
     for x in (-215,215):
         column('Entrance_Pier',x,-2900,0,392,67)
-    sign('Museum_Lettering','NATURAL HISTORY MUSEUM',(0,-2895,355),90,463)
+    sign('Museum_Lettering','NATURAL HISTORY MUSEUM',(0,-2888,344),90,345,43)
 
     # The public front reads as a limestone museum from outside the envelope.
     floor('Exterior_Court','stone_dark',(-5300,4300,-8000,-3000),-39)
@@ -737,15 +762,15 @@ def layout():
         portal(name,'FLIGHT COLLECTION','X',1450,mid,w)
     wall('Staff_East_Screen','X',3098,-1970,1580,h=PARTITION_TOP)
     wall('Staff_North_Inner','Y',1580,1440,3760,((1910,225),),h=PARTITION_TOP)
-    wall('Staff_North_Outer','Y',2060,1470,3760,h=446)
+    wall('Staff_North_Outer','Y',2060,1470,3760,h=PARTITION_TOP)
     wall('Staff_South_Inner','Y',-1970,1805,3760,h=PARTITION_TOP)
     angled_wall('Staff_South_Taper',(1460,-2049),(1805,-1970))
-    wall('Staff_South_Outer','Y',-2320,1470,3760,((1800,225),),h=446)
-    wall('Staff_West_North','X',1460,1580,2060,h=446)
-    wall('Staff_West_South','X',1460,-2320,-1970,h=446)
+    wall('Staff_South_Outer','Y',-2320,1470,3760,((1800,225),),h=PARTITION_TOP)
+    wall('Staff_West_North','X',1460,1580,2060,h=PARTITION_TOP)
+    wall('Staff_West_South','X',1460,-2320,-1970,h=PARTITION_TOP)
     for label,y,x in [('North',1580,1910),('South',-2320,1800)]:
         locked('Staff_Door_'+label,'STAFF ONLY','Y',y,x)
-        top=DECK_UNDERSIDE+.25 if label=='North' else 446
+        top=DECK_UNDERSIDE+.25
         box('Staff_Transom','stone',(x,y,(260+top)/2),(225,35,top-260))
         box('Staff_Keypad','door',(x+132,y-25,122),(20,9,28),True)
 
@@ -756,15 +781,17 @@ def layout():
     cylinder('Archive_Rotunda_Plinth','stone_dark',-805,2475,18,585,455,36)
     cylinder('Archive_Rotunda_Rim','brass',-805,2475,39.5,569,439,6,False)
     cylinder('Archive_Rotunda_Table','wood_dark',-805,2475,50,539,404,15)
-    glass_case('Archive_Specimen_West',-2340,2584,560,116,0)
+    # Keep the glass beyond the swept tail when the patrol turns towards the arch.
+    marine_y=2740
+    glass_case('Archive_Specimen_West',-2340,marine_y,560,116,0)
     glass_case('Archive_Specimen_East',65,2780,375,89,0,h=89)
     for mesh,x,y,scale,yaw in (
-        ('GiantScallop',-2536,2584,1.29,1),('NautiloidSection',-2332,2583,.95,22),
-        ('Gastropod',-2170,2586,.99,-21),('Trilobite',-22,2780,.93,8),
+        ('GiantScallop',-2536,marine_y,1.29,1),('NautiloidSection',-2332,marine_y-1,.95,22),
+        ('Gastropod',-2170,marine_y+2,.99,-21),('Trilobite',-22,2780,.93,8),
         ('FernFossil',134,2780,.88,-9),
     ):
         display_mesh('Archive_'+mesh,mesh,(x,y,99 if x<0 else 95),yaw,scale)
-    sign('Marine_Collection_Label','MARINE SHELL FOSSILS',(-2340,2521,55),270,452,24)
+    sign('Marine_Collection_Label','MARINE SHELL FOSSILS',(-2340,marine_y-63,55),270,452,24)
     sign('Fossil_Cast_Label','TRILOBITE AND FERN',(65,2730,53),270,296,24)
     for x in (-3650,-1450):
         bench('Archive_Seat',x,2876,0,180)
@@ -778,20 +805,6 @@ def layout():
         beam('Ammonite_Support','bronze',(-805+dx,2491,73),(-805+dx,2469,118),14,10)
     sign('Archive_Ammonite_Label','RIBBED AMMONITE',(-805,2242,35),270,242,26)
 
-    # Distinct gallery palettes and landmarks on both levels.
-    for name,x,mat in (('Origins',-1,'pottery'),('Savannah',-1,'wood_alt'),
-                       ('Flight',1,'window_matte')):
-        toward=1 if x<0 else -1
-        xx=-3078 if x<0 else 3076
-        if name=='Origins':
-            rows=((270,637),)
-        elif name=='Savannah':
-            rows=((-1890,-1498),(-1060,-697))
-        else:
-            rows=((-1810,-930),(-728,360),(510,1440))
-        for a,b in rows:
-            box(name+'_Pilaster_Panel',mat,(xx,(a+b)/2,201),(6,b-a,245),False)
-            box(name+'_Top_Trim','brass',(xx+toward*5,(a+b)/2,326),(7,b-a,5),False)
     cylinder('Flight_Mount_Base','stone_dark',2300,88,14,580,742,28)
     cylinder('Flight_Mount_Edge','brass',2300,88,29.5,560,722,4,False)
     cylinder('Flight_Mount_Top','stone_light',2300,88,33,542,703,6,False)
@@ -811,9 +824,9 @@ def layout():
     mark('Turtle_Shield',(2760,-1525,100),'Prototype.Tool.TurtleShield')
     cylinder('Savannah_Diorama','stone_dark',-2200,-1290,17,525,460,34)
     cylinder('Savannah_Diorama_Cap','soil',-2200,-1290,37,480,414,10,False)
-    for x,y,k in [(-2450,-1540,112),(-2367,-1580,123),(-2500,-1460,96)]:
-        shape('Savannah_Limestone','Sphere','stone',(x,y,43),(k,103,89),True)
-    wall_exhibit('Savannah_Diorama_Track_Panel','ThreeToeTrack',-3072,-1706,207,334,218,
+    for x,y,w,h,yaw in [(-2450,-1540,112,83,28),(-2367,-1580,123,104,113),(-2500,-1460,96,65,205)]:
+        shape('Savannah_Limestone','Outcrop','stone',(x,y,h/2-1),(w,103,h),True,yaw)
+    wall_exhibit('Savannah_Diorama_Track_Panel','ThreeToeTrack',-3071,-1689,246,323,202,
                  'THREE-TOED TRACK',0,.86,72)
     mark('Lion_Den',(-2200,-1320,71),'Prototype.Lion.Den')
     box('Savannah_Field_Tray','wood_dark',(-2705,-1410,13),(146,100,26))
@@ -829,7 +842,7 @@ def layout():
     display_mesh('Savannah_Field_Tooth','Canine',(-2555,-860,71),53,1.08)
     mark('Monkey_EmptyDisplay',(-2555,-860,77),'Prototype.Monkey.EmptyDisplay')
     mark('EarlyHumans_Room',(-2265,905,100),'Prototype.Room.EarlyHumans')
-    wall_exhibit('Origins_Biface_Mount','Handaxe',-3071,648,230,276,221,'BIFACIAL HAND AXE',0,.95,68)
+    wall_exhibit('Origins_Biface_Mount','Handaxe',-3071,537,255,297,205,'BIFACIAL HAND AXE',0,.95,68)
     for j in range(2):
         case('Origins_Wall_Cabinet',-2900,397+220*j,155,124,h=92,yaw=90)
         display_mesh('Origins_Side_Display',('StoragePithos','ObsidianBlade')[j],(-2900,397+220*j,97.6),90,.84)
@@ -837,12 +850,14 @@ def layout():
                   [('EndScraper',-58,0,-31,1.25),('IncisedBowl',63,-4,9,1.28)],glass_height=79)
     case('Rope_Spear_Stand',-1840,370,195,107,h=76)
     mark('Rope_Spear', (-1840,370,96), 'Prototype.Tool.RopeSpear')
-    for x,y,w in ((-2665,1338,237),(-2840,1367,214),(-2405,1380,189)):
-        shape('Origins_Diorama_Rock','Sphere','stone_dark',(x,y,84),(w,150,168),True)
+    for x,y,w,h,yaw in ((-2665,1370,237,208,5),(-2840,1367,214,151,163),(-2480,1390,176,128,27)):
+        shape('Origins_Diorama_Rock','Outcrop','stone_dark',(x,y,h/2-1),(w,154,h),True,yaw)
+    # Close the jump-sized recess behind the formation against the back wall.
+    rounded('Origins_Rock_Backing','stone_dark',(-2654,1490,50),(416,126,101),True)
     mark('EarlyHumans_Cave',(-2650,1330,64),'Prototype.EarlyHumans.Cave')
     for i in range(8):
         a=i*math.tau/8
-        shape('Fire_Ring_Stone','Sphere','stone',(-2480+52*math.cos(a),1185+52*math.sin(a),12),(24,24,22),True)
+        shape('Fire_Ring_Stone','Outcrop','stone',(-2480+52*math.cos(a),1185+52*math.sin(a),10),(27,23,21),True,i*61)
     mark('Fire_Site',(-2480,1185,15),'Prototype.Tool.FireSite')
     box('Ancient_Crate_Base','wood_dark',(-2655,536,16),(135,95,32))
     box('Ancient_Crate_Back','wood',(-2655,578,51),(135,11,39))
@@ -884,7 +899,6 @@ def layout():
     for x,y,yaw in ((-2470,-2860,0),(3672,-2560,90),(3672,2290,90)):
         bench('Public_Bench',x,y,0,yaw)
     for i,y in enumerate((-1560,-820,600,2250)):
-        wall_panel('West_Promenade_Limestone',WEST_WALL+44,y,263,438,245,'wood_dark',0)
         case('West_Promenade_Display',-4635,y,298,115,h=87,mat='stone_dark',yaw=90)
         pair=(('Hydria','SpoutedLamp'),('Kylix','PerfumeFlask'),('LiddedPyxis','OilJug'),
               ('Amphora','FootedBeaker'))[i]
@@ -955,24 +969,24 @@ def layout():
             column(name+'_Upper_Frame',x,y+dy,UPPER,335,53)
         locked(name+'_Upper_Door',label,'X',x,y,UPPER,yaw)
         box(name+'_Upper_Transom','stone_dark',(x,y,UPPER+290),(67,385,61))
+        rounded(name+'_Upper_Cornice','stone_light',(x,y,UPPER+333),(88,419,23))
+        shape(name+'_Upper_Crest','ShellCrest','stone_light',
+              (x+(-36 if yaw else 36),y,UPPER+291),(80,18,37),False,yaw-90)
         mark(name+'_Stage_Exit',(x,y,UPPER+93),'Prototype.Stage.'+str(2 if name=='Astronomy' else 3))
 
     # Layered gallery walls and furnished bays clear the circulation centerline.
     for side in (-1,1):
         outer=3753 if side>0 else WEST_WALL+37
-        yaw=180 if side>0 else 0
         for y in (-2730,-1850,-735,370,1430,2550):
             x=outer-side*26
-            box('Upper_Pilaster_Back','stone_light',(x,y,758),(61,111,472),False)
+            box('Upper_Pilaster_Back','stone_light',(x,y,758),(61,111,472),True)
             box('Upper_Pilaster_Shaft','stone',(x-side*30,y,754),(25,72,354),False)
             box('Upper_Pilaster_Foot','stone_dark',(x-side*23,y,527),(52,125,53),False)
             box('Upper_Pilaster_Capital','stone_light',(x-side*21,y,944),(46,126,38),False)
         for a,b in ((-2920,-255), (261,2920)):
             for z,h,mat in ((557,53,'stone_dark'),(595,17,'stone_light'),(967,22,'stone_light')):
                 box('Upper_Wall_Dado',mat,(outer-side*13,(a+b)/2,z),(33,b-a,h),False)
-        for y in (-2145,-1010,1080,2235):
-            wall_panel('Upper_Wall_Display',outer-side*3,y,749,255,203,'wood_dark',yaw)
-        for y in ((-1740,540,1520) if side<0 else (-2080,540,1520)):
+        for y in ((-1740,540,1520) if side<0 else (-2120,1520)):
             bx=(-4610 if side<0 else 3618)
             bench('Upper_Window_Bench',bx,y,UPPER,90)
     gallery_wall_courses('Upper_North_Wall',2952,-4715,3718,UPPER,-1)
@@ -999,9 +1013,12 @@ def layout():
     glass_case('Upper_Entry_Vitrine',-485,-2475,315,111,UPPER)
     display_mesh('Upper_Entry_Tusk','TuskSection',(-554,-2475,606),-24,1.3,70)
     display_mesh('Upper_Entry_Mineral','BandedAgate',(-417,-2477,596),26,1.12)
-    for x,y in ((-3800,2670),(-3800,-2410),(2870,-2450),(2840,2370)):
-        cylinder('Upper_Planter','pottery',x,y,UPPER+26,67,67,52)
-        shape('Upper_Planter_Bough','Sphere','leaf',(x,y,UPPER+85),(102,96,91))
+    for i,(x,y) in enumerate(((-3800,2670),(-3800,-2410),(2870,-2450),(2840,2370))):
+        cylinder('Upper_Planter_Foot','bronze',x,y,UPPER+4,63,63,8)
+        cylinder('Upper_Planter','pottery',x,y,UPPER+29,66,66,44)
+        cylinder('Upper_Planter_Rim','bronze',x,y,UPPER+49,73,73,9,False)
+        cylinder('Upper_Planter_Soil','soil',x,y,UPPER+53,62,62,3,False)
+        shape('Upper_Planter_Bough','Foliage','frond',(x,y,UPPER+97),(125,125,94),False,i*73)
     box('Upper_Archive_Guide_Back','stone_dark',(-1260,2940,837),(305,24,37),False)
     sign('Upper_Archive_Guide','REFERENCE COLLECTION',(-1260,2928,837),270,293,28)
     box('Upper_Entrance_Guide_Back','stone_dark',(110,-2940,819),(282,24,38),False)

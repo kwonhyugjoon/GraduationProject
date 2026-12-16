@@ -1,4 +1,5 @@
 #include "PatrolAppearanceComponent.h"
+#include "PatrolEquipmentComponent.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -232,7 +233,15 @@ void UPatrolAppearanceComponent::TickComponent(float DeltaTime, ELevelTick TickT
         ApplyAppearance();
         bInitialized = true;
     }
-    if (!Picker.IsValid() && PC->WasInputKeyJustPressed(EKeys::C)) OpenPicker();
+    const bool bOpen = !Picker.IsValid() && PC->WasInputKeyJustPressed(EKeys::C);
+    if (!bOpen && !Picker.IsValid()) return;
+    const auto* Gear = GetOwner()->FindComponentByClass<UPatrolEquipmentComponent>();
+    if (Gear && (Gear->IsIncapacitated() || Gear->IsManualInUse()))
+    {
+        ClosePicker();
+        return;
+    }
+    if (bOpen) OpenPicker();
 }
 
 int32 UPatrolAppearanceComponent::GetPaletteIndex(int32 Region) const

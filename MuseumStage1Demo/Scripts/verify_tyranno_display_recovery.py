@@ -1,4 +1,4 @@
-"""Exercise loss of a visible target behind a blocking display, without saving the level."""
+"""Exercise pursuit recovery at a display and the entrance seating corner, without saving the level."""
 import hashlib
 import json
 from pathlib import Path
@@ -25,6 +25,7 @@ def position(actor):
 
 def finish(error=None):
     report={'passed':error is None,'error':error,'changes':state['changes'],
+            'entrance':state.get('entrance',[]),
             'map_sha256':hashlib.sha256((ROOT/'Content/Redesign/Maps/L_GrandMuseum.umap').read_bytes()).hexdigest()}
     (ROOT/'Saved/Validation/Tyranno_Display_Recovery.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     unreal.log('TYRANNO_DISPLAY_RECOVERY '+('PASS' if not error else error))
@@ -86,8 +87,40 @@ def tick(_dt):
                 assert len(stops)==1,('Repeated chase/stop near the same display',state['changes'])
                 assert ((current[0]-stops[0][2][0])**2+(current[1]-stops[0][2][1])**2)**.5>95,(
                     'Insufficient movement after stop',current,state['changes'])
-                finish()
+                pawn.get_component_by_class(unreal.CharacterMovementComponent).stop_movement_immediately()
+                assert pawn.set_actor_location(unreal.Vector(-3420,100,594),False,True)
+                state.update(phase='reset',since=now)
             assert age<13,(current,state['changes'])
+        elif phase=='reset':
+            assert age<15,(pattern,position(boss))
+            if pattern=='PATROL' and age>3:
+                assert boss.set_actor_location(unreal.Vector(-3360,-2220,0),False,True)
+                boss.set_actor_rotation(unreal.Rotator(pitch=0,yaw=-90,roll=0),True)
+                assert pawn.set_actor_location(unreal.Vector(-3330,-2720,94),False,True)
+                state.update(phase='entrance',since=now,entrance=[],move=1,
+                             initial_hits=boss.get_editor_property('player_hits'))
+        elif phase=='entrance':
+            # Lose the player at the bench, then require a real exit from the corner.
+            changes=state['entrance']
+            current=position(boss)
+            if not changes or changes[-1][1]!=pattern:
+                changes.append([round(age,2),pattern,current])
+                if pattern=='RUN_STOP':
+                    pawn.get_component_by_class(unreal.CharacterMovementComponent).stop_movement_immediately()
+                    assert pawn.set_actor_location(unreal.Vector(-3420,100,594),False,True)
+            modes=[entry[1] for entry in changes]
+            # A direct hit now ends pursuit before a braking animation can start.
+            launched=boss.get_editor_property('player_hits')>state['initial_hits']
+            if 'RUN_STOP' not in modes and not launched:
+                offset=pawn.get_actor_location().x+3330
+                if abs(offset)>33:
+                    state['move']=-1 if offset>0 else 1
+                pawn.add_movement_input(unreal.Vector(state['move'],0,0),.52,True)
+            elif pattern=='PATROL' and current[1]>-1700 and age-changes[-1][0]>4:
+                assert 'CHASE' in modes and modes.count('BACK_AWAY')<=1,changes
+                finish()
+                return
+            assert age<20,('Stuck at entrance seating',current,changes)
     except Exception:
         if state['phase']=='closed':
             unreal.unregister_slate_post_tick_callback(callback)

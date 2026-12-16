@@ -217,13 +217,19 @@ def tapered_bone():
     obj=bpy.data.objects.new('Tapered fossil phalanx',mesh)
     bpy.context.collection.objects.link(obj)
     finish_object(obj,'Ivory')
-    obj.data.materials.append(materials['Bone'])
-    side_faces=(len(profile)-1)*sides
     for face in mesh.polygons:
         face.use_smooth=True
-        j,i=divmod(face.index,sides)
-        if (face.index>=side_faces and face.index%2==0) or (j in (1,2,3) and i in (3,4,12,13)):
-            face.material_index=1
+    # Viewed up close in the player's hand as well as on the exhibit.
+    bpy.context.view_layer.objects.active=obj
+    smooth=obj.modifiers.new('Rounded joint','SUBSURF')
+    smooth.levels=1
+    bpy.ops.object.modifier_apply(modifier=smooth.name)
+    obj.location.z=-min(v.co.z for v in obj.data.vertices)
+    obj.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(island_margin=.01)
+    bpy.ops.object.mode_set(mode='OBJECT')
 
 
 def rounded_block():
@@ -265,7 +271,8 @@ def export(name, build):
     triangles=len(obj.data.loop_triangles)
     assert 0 < triangles <= 2800, (name,triangles)
     bpy.ops.export_scene.fbx(filepath=str(destination/(name+'.fbx')), use_selection=True,
-        axis_forward='-Y', axis_up='Z', use_mesh_modifiers=True, bake_anim=False)
+        axis_forward='-Y', axis_up='Z', use_mesh_modifiers=True, bake_anim=False,
+        mesh_smooth_type='FACE' if name=='SM_DemoSmallBone' else 'OFF')
     return {'asset':name,'triangles':triangles,'dimensions_m':[round(v,4) for v in obj.dimensions]}
 
 

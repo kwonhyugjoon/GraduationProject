@@ -32,6 +32,7 @@ enum EEquipmentHUDTexture : int32
     IconFlashlight,
     IconManual,
     IconArtifact,
+    IconBone,
     TextureCount
 };
 
@@ -42,7 +43,8 @@ const TCHAR* const TextureNames[] = {
     TEXT("T_FlashlightStatus_Off"),
     TEXT("T_EquipmentIcon_Flashlight"),
     TEXT("T_EquipmentIcon_Manual"),
-    TEXT("T_EquipmentIcon_Artifact")
+    TEXT("T_EquipmentIcon_Artifact"),
+    TEXT("T_EquipmentIcon_Bone")
 };
 static_assert(UE_ARRAY_COUNT(TextureNames) == TextureCount);
 
@@ -146,6 +148,7 @@ private:
         TSharedPtr<SBorder> Frame;
         TSharedPtr<SBorder> KeyBadge;
         TSharedPtr<STextBlock> Name;
+        TSharedPtr<SImage> Icon;
     };
 
     void InitializeTextureBrushes(TConstArrayView<TObjectPtr<UTexture2D>> Textures)
@@ -227,7 +230,7 @@ private:
                             [
                                 SNew(SScaleBox).Stretch(EStretch::ScaleToFit).HAlign(HAlign_Center).VAlign(VAlign_Center)
                                 [
-                                    SNew(SImage).Image(Icon)
+                                    SAssignNew(Slot.Icon, SImage).Image(Icon)
                                     .ColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, IconOpacity))
                                     .Visibility(Icon ? EVisibility::Visible : EVisibility::Hidden)
                                 ]
@@ -314,6 +317,14 @@ private:
             ? EVisibility::Visible : EVisibility::Collapsed;
         if (Panel->GetVisibility() != EquipmentVisibility) Panel->SetVisibility(EquipmentVisibility);
 
+        const bool bHasBone = CurrentEquipment && CurrentEquipment->HasSmallBone();
+        if (bHasBone != bDisplayedBone)
+        {
+            bDisplayedBone = bHasBone;
+            Slots[2].Name->SetText(bHasBone ? LOCTEXT("BoneSlot", "작은 뼈") : LOCTEXT("EmptyHandSlot", "빈손"));
+            Slots[2].Icon->SetImage(GetTextureBrush(bHasBone ? IconBone : IconArtifact));
+            Slots[2].Icon->SetColorAndOpacity(FLinearColor(1, 1, 1, bHasBone ? 1.f : EmptyHandIconOpacity));
+        }
         const int32 Slot = CurrentEquipment ? CurrentEquipment->GetHandSlot() : 0;
         const bool bFlashlightOn = CurrentEquipment && CurrentEquipment->IsFlashlightOn();
         if (Slot == DisplayedSlot && bFlashlightOn == bDisplayedFlashlightOn) return;
@@ -353,6 +364,7 @@ private:
     TSharedPtr<STextBlock> FlashlightText;
     int32 DisplayedSlot = 0;
     bool bDisplayedFlashlightOn = false;
+    bool bDisplayedBone = false;
 };
 }
 

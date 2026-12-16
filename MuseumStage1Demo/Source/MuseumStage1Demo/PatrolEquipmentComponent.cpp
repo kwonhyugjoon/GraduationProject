@@ -77,6 +77,8 @@ void UPatrolEquipmentComponent::BeginPlay()
     };
     FlashlightView = MakeView(TEXT("HeldFlashlight"), FlashlightViewMesh);
     NotebookView = MakeView(TEXT("HeldNotebook"), NotebookViewMesh);
+    BoneView = MakeView(TEXT("HeldBone"), LoadObject<UStaticMesh>(nullptr,
+        TEXT("/Game/Stage1/Equipment/SM_PatrolBoneView.SM_PatrolBoneView")));
     HandFill = NewObject<UPointLightComponent>(Character, TEXT("PatrolHandFill"));
     HandFill->SetupAttachment(Camera);
     HandFill->SetIntensityUnits(ELightUnits::Candelas);
@@ -104,6 +106,12 @@ void UPatrolEquipmentComponent::BeginPlay()
     RefreshEquipment();
 }
 
+void UPatrolEquipmentComponent::SetCarryingBone(bool bCarrying)
+{
+    bCarryingBone = bCarrying;
+    if (DisplayedHandSlot == 3) SwitchDisplayedEquipment();
+}
+
 void UPatrolEquipmentComponent::SelectHandSlot(int32 Slot)
 {
     if (Slot < 1 || Slot > 3 || Slot == HandSlot) return;
@@ -119,6 +127,12 @@ void UPatrolEquipmentComponent::ToggleFlashlight()
     RefreshFlashlight();
 }
 
+void UPatrolEquipmentComponent::SetIncapacitated(bool bValue)
+{
+    bIncapacitated = bValue;
+    if (bValue) bManualReading = false;
+}
+
 void UPatrolEquipmentComponent::ToggleManualReading()
 {
     if (HandSlot == 2 && DisplayedHandSlot == 2 && TransitionState == EEquipmentTransition::Idle
@@ -130,8 +144,9 @@ void UPatrolEquipmentComponent::ToggleManualReading()
 
 bool UPatrolEquipmentComponent::IsManualReadingReady() const
 {
+    // Wall clearance can hide the physical prop without closing the reading panel.
     return HandSlot == 2 && DisplayedHandSlot == 2 && bManualReading && ManualReadProgress >= 1.f
-        && TransitionState == EEquipmentTransition::Idle && NotebookView && NotebookView->IsVisible();
+        && TransitionState == EEquipmentTransition::Idle;
 }
 
 float UPatrolEquipmentComponent::UpdateManualReading(float DeltaTime)
@@ -158,7 +173,7 @@ void UPatrolEquipmentComponent::UpdateEquipmentTransition(float DeltaTime)
 {
     if (DisplayedHandSlot != HandSlot)
     {
-        if (DisplayedHandSlot == 3) SwitchDisplayedEquipment();
+        if (DisplayedHandSlot == 3 && !bCarryingBone) SwitchDisplayedEquipment();
         else TransitionState = EEquipmentTransition::Unequipping;
     }
     else if (TransitionState == EEquipmentTransition::Unequipping)
@@ -190,7 +205,7 @@ void UPatrolEquipmentComponent::UpdateEquipmentTransition(float DeltaTime)
 void UPatrolEquipmentComponent::SwitchDisplayedEquipment()
 {
     DisplayedHandSlot = HandSlot;
-    const bool bHasHeldItem = DisplayedHandSlot != 3;
+    const bool bHasHeldItem = DisplayedHandSlot != 3 || bCarryingBone;
     LowerProgress = bHasHeldItem ? 1.f : 0.f;
     TransitionState = bHasHeldItem ? EEquipmentTransition::Equipping : EEquipmentTransition::Idle;
     RefreshEquipment();
@@ -202,10 +217,11 @@ void UPatrolEquipmentComponent::RefreshEquipment()
     // The active mesh is shown after its new pose has passed clearance.
     FlashlightView->SetVisibility(false);
     NotebookView->SetVisibility(false);
+    BoneView->SetVisibility(false);
     RefreshFlashlight();
     if (Body)
     {
-        if (DisplayedHandSlot == 1 || DisplayedHandSlot == 2) Body->HideBoneByName(TEXT("upperarm_r"), EPhysBodyOp::PBO_None);
+        if (DisplayedHandSlot != 3 || bCarryingBone) Body->HideBoneByName(TEXT("upperarm_r"), EPhysBodyOp::PBO_None);
         else Body->UnHideBoneByName(TEXT("upperarm_r"));
         if (DisplayedHandSlot == 2) Body->HideBoneByName(TEXT("upperarm_l"), EPhysBodyOp::PBO_None);
         else Body->UnHideBoneByName(TEXT("upperarm_l"));
@@ -232,6 +248,13 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     if (!Character || !Character->IsLocallyControlled() || !Camera || !ViewRoot) return;
     APlayerController* PC = Cast<APlayerController>(Character->GetController());
     if (!PC) return;
+    if (bIncapacitated)
+    {
+        bSprinting = false;
+        UpdateManualReading(DeltaTime);
+        UpdateEquipmentView(DeltaTime);
+        return;
+    }
     if (PC->WasInputKeyJustPressed(EKeys::One)) SelectHandSlot(1);
     if (PC->WasInputKeyJustPressed(EKeys::Two)) SelectHandSlot(2);
     if (PC->WasInputKeyJustPressed(EKeys::Three)) SelectHandSlot(3);
@@ -250,7 +273,7 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 void UPatrolEquipmentComponent::UpdateEquipmentView(float DeltaTime)
 {
     BobPhase += DeltaTime * (bSprinting ? 12.f : 8.f);
-    if (DisplayedHandSlot == 3 && TransitionState == EEquipmentTransition::Idle)
+    if (DisplayedHandSlot == 3 && !bCarryingBone)
     {
         WallRetraction = 0.0;
         WallProximity = 0.0;
@@ -258,7 +281,8 @@ void UPatrolEquipmentComponent::UpdateEquipmentView(float DeltaTime)
     }
 
     const bool bShowingNotebook = DisplayedHandSlot == 2;
-    UStaticMeshComponent* HeldView = bShowingNotebook ? NotebookView.Get() : FlashlightView.Get();
+    UStaticMeshComponent* HeldView = bShowingNotebook ? NotebookView.Get() :
+        DisplayedHandSlot == 3 ? BoneView.Get() : FlashlightView.Get();
     UStaticMesh* HeldMesh = HeldView->GetStaticMesh();
     if (!HeldMesh)
     {
@@ -368,7 +392,7 @@ void UPatrolEquipmentComponent::UpdateEquipmentView(float DeltaTime)
     ViewRoot->SetWorldLocationAndRotation(HeldPose.GetLocation() + Clearance.TowardCamera * WallRetraction, HeldPose.GetRotation());
     HeldView->SetVisibility(Clearance.bHasRoom);
 
-    if (!HeldView->IsVisible() || !WantsFlashlightBeam())
+    if (!WantsFlashlightBeam())
     {
         FlashlightBeam->SetVisibility(false);
         return;
@@ -380,11 +404,13 @@ void UPatrolEquipmentComponent::UpdateEquipmentView(float DeltaTime)
         FCollisionShape::MakeSphere(3.f), Query);
     if (bBeamBlocked && BeamHit.bStartPenetrating)
     {
+        FlashlightBeam->SetWorldLocation(CameraLocation);
         FlashlightBeam->SetVisibility(false);
         return;
     }
 
     FlashlightBeam->SetWorldLocationAndRotation(bBeamBlocked ? FVector(BeamHit.Location) : IntendedLight,
         CameraTransform.GetRotation() * FRotator(10.f, 0.f, 0.f).Quaternion());
-    FlashlightBeam->SetVisibility(true);
+    // Keep the origin on this side of the wall even when the hand has no room.
+    FlashlightBeam->SetVisibility(HeldView->IsVisible());
 }

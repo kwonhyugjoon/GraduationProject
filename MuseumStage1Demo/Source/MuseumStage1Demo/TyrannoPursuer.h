@@ -4,6 +4,9 @@
 #include "GameFramework/Actor.h"
 #include "TyrannoPursuer.generated.h"
 
+class ACharacter;
+class APlayerController;
+class UCapsuleComponent;
 class UAnimSequence;
 class UPoseableMeshComponent;
 class USkeletalMesh;
@@ -35,6 +38,19 @@ public:
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual void EndPlay(EEndPlayReason::Type Reason) override;
+
+    bool CanRestoreNear(const APawn* Player) const;
+    void RestoreExhibit();
+
+    UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Tyranno")
+    bool bPlayerStunned = false;
+
+    UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Tyranno")
+    int32 PlayerHits = 0;
+
+    UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Tyranno")
+    int32 PlayerWallHits = 0;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Tyranno")
     TObjectPtr<UPoseableMeshComponent> Body;
@@ -82,8 +98,8 @@ public:
     UPROPERTY(EditAnywhere, Category="Tyranno|Route")
     FVector ScrapePatrolEntry = FVector::ZeroVector;
 
-    UPROPERTY(EditAnywhere, Category="Tyranno|Route", meta=(ClampMin="500"))
-    float WakeDistance = 1450.f;
+    UPROPERTY(EditAnywhere, Category="Tyranno|Route", meta=(ClampMin="100"))
+    float WakeDistance = 400.f;
 
     UPROPERTY(EditAnywhere, Category="Tyranno|Route", meta=(ClampMin="1"))
     float ScrapeAfterSeconds = 60.f;
@@ -106,11 +122,29 @@ public:
     UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Tyranno")
     float LowestPlinthClearance = 0.f;
 
-    // Gameplay can subscribe later to turn a confirmed contact into a sound or damage event.
+    // PlayerWallImpact is emitted once for a wall hit during a launch.
     UFUNCTION(BlueprintImplementableEvent, Category="Tyranno")
     void OnContact(FName ContactName);
 
 private:
+    void UpdatePlayerContact(float Dt);
+    bool TouchesPlayer(const ACharacter* Player);
+    void RecoverPlayer();
+    UFUNCTION()
+    void OnPlayerHit(UPrimitiveComponent* Component, AActor* Other, UPrimitiveComponent* OtherComponent,
+        FVector NormalImpulse, const FHitResult& Hit);
+
+    UPROPERTY()
+    TObjectPtr<UCapsuleComponent> ExhibitBlocker;
+    TWeakObjectPtr<ACharacter> LaunchedPlayer;
+    TWeakObjectPtr<APlayerController> StunnedController;
+    float PlayerStunTime = 0.f;
+    int32 SavedJumpCount = 0;
+    bool bContactLatched = false;
+    bool bWaitingForPlayerInput = false;
+    TOptional<FVector> PlayerStartPosition;
+    bool bLaunchInFlight = false;
+
     void SetPattern(ETyrannoPattern Next);
     void Step(float Dt);
     void WalkPattern(float Dt, const FVector& Target, float Speed, float TurnRate, bool bCanBackUp);
@@ -128,6 +162,7 @@ private:
     bool IsTorsoPathClear(const FVector& From, const FVector& To, float Radius = 87.f) const;
     void RecordPatrolProgress(float Dt, const FVector& PreviousOrigin);
     void RecoverBlockedPatrol();
+    bool HasTurnSpace(const FVector& Point, float Yaw) const;
     void RememberClearLane(const FVector& Position);
     void PreparePose();
     void EvaluatePose(float Dt);
@@ -176,6 +211,7 @@ private:
     float TurnCooldown = 0.f;
     float ChaseRetryDelay = 0.f;
     float PatrolProgressTime = 0.f;
+    float PatrolProgressYaw = 0.f;
     float ReturnZ = 0.f;
     float DismountDropDistance = -1.f;
     float BackAwayYaw = 0.f;

@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "PresentationBone.generated.h"
 
+class ATyrannoPursuer;
 class SWidget;
 class UStaticMeshComponent;
 
@@ -12,6 +13,8 @@ enum class EPresentationBoneState : uint8
 {
     Hidden,
     Carried,
+    Dropped,
+    Restoring,
     Returned
 };
 
@@ -36,9 +39,14 @@ public:
     EPresentationBoneState State = EPresentationBoneState::Hidden;
 
 private:
+    bool DropBone(APlayerController* Player);
     FText ObjectiveText() const;
     FText InteractionText() const;
 
     TSharedPtr<SWidget> ObjectiveOverlay;
+    TWeakObjectPtr<ATyrannoPursuer> Tyranno;
+    float RestoreDelay = 0.f;
+    float DropNoticeTime = 0.f;
+    bool bClearCradle = true;
     bool bCanInteract = false;
 };

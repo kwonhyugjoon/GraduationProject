@@ -150,7 +150,7 @@ for name,p in upper_hide_candidates():
     dot(p,1,'#f2da8f',4)
 dot(PLAYER,0,'#c4edb2',7)
 dot(EXHIBIT,0,'#f9d491',16)
-dot(DEMO_BONE,0,'#f9efe1',8)
+dot(DEMO_BONE,int(DEMO_BONE[2]>500),'#f9efe1',8)
 dot(DEMO_RETURN,0,'#deffce',5)
 for amenity in plan['amenities']:
     if amenity['kind']=='restroom':
@@ -191,7 +191,7 @@ for f in (0,1):
 
 d.line((54,977,1890,977),fill='#45555f',width=1)
 for at,fill,caption in [(62,cyan,'플레이어 순환·지름길'),(410,amber,'티라노 순회·연결로'),
-                        (996,'#f2da8f','뼈 은닉 후보'),(1260,'#838b87','계단'),(1512,'#c4edb2','시작 위치')]:
+                        (996,'#f2da8f','뼈 은닉 후보'),(1260,'#838b87','계단'),(1512,'#c4edb2','시작 위치'),(1712,'#f9efe1','작은 뼈')]:
     d.rounded_rectangle((at,1012,at+24,1036),radius=4,fill=fill)
     label(at+37,1024,caption,19,anchor='lm')
 im.save(out)

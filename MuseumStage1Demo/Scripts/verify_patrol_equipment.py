@@ -6,7 +6,10 @@ OUT=ROOT/'Saved/Review';OUT.mkdir(parents=True,exist_ok=True)
 REPORT=ROOT/'Saved/Validation/patrol_equipment.json';REPORT.parent.mkdir(parents=True,exist_ok=True)
 unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 level=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-assert level.load_level('/Game/Stage1/Maps/L_MuseumStage1')
+assert level.load_level('/Game/Redesign/Maps/L_GrandMuseum')
+# Open upper walk for movement tests and the west face of the pterosaur gallery for clearance.
+walk_start=(-1275,-2050,592.15)
+wall_start=(1200,-740,92.15)
 state={'start':time.monotonic(),'phase':'start','index':0,'results':[]}
 steps=['torch_wrist_up','torch_on','torch_off','notebook','book_down85','book_down89','book_down25','book_down45','book_down60','book_down70','book_down_sprint','book_down_jump','book_wall','notebook_click','empty','restore_off','restore_on','walk','sprint','release_shift','jump','wall']
 held=set()
@@ -44,7 +47,7 @@ def tick(delta):
         if state['phase']=='wait':
             if now-state['changed']<9:return
             unreal.SystemLibrary.execute_console_command(world,'t.MaxFPS 60',pc)
-            pawn.set_actor_location(unreal.Vector(650,-1400,92.15),False,True)
+            pawn.set_actor_location(unreal.Vector(*walk_start),False,True)
             pc.set_control_rotation(unreal.Rotator(pitch=-6,yaw=90,roll=0))
             state.update(phase='setup')
         name=steps[state['index']]
@@ -52,35 +55,35 @@ def tick(delta):
             for k in list(held):key(world,pc,k,False)
             state.update(phase='test',changed=now,shot=False,released=False,peak_z=-1e9)
             if name=='notebook_click':
-                pawn.set_actor_location(unreal.Vector(650,-1400,92.15),False,True);pc.set_control_rotation(unreal.Rotator(pitch=0,yaw=90,roll=0))
+                pawn.set_actor_location(unreal.Vector(*walk_start),False,True);pc.set_control_rotation(unreal.Rotator(pitch=0,yaw=90,roll=0))
             if name=='torch_wrist_up':pc.set_control_rotation(unreal.Rotator(pitch=30,yaw=90,roll=0))
             elif name=='torch_on':pc.set_control_rotation(unreal.Rotator(pitch=-6,yaw=90,roll=0))
             elif name in ('torch_off','notebook_click','restore_on'):key(world,pc,'LeftMouseButton',True)
             elif name=='notebook':key(world,pc,'Two',True)
             elif name.startswith('book_down'):
                 pitch=-int(name[9:]) if name[9:].isdigit() else -85
-                pawn.set_actor_location(unreal.Vector(650,-1400,92.15),False,True);move.stop_movement_immediately()
+                pawn.set_actor_location(unreal.Vector(*walk_start),False,True);move.stop_movement_immediately()
                 pc.set_control_rotation(unreal.Rotator(pitch=pitch,yaw=90,roll=0))
                 if name in ('book_down_sprint','book_down_jump'):
                     key(world,pc,'W',True);key(world,pc,'LeftShift',True)
                     if name=='book_down_jump':key(world,pc,'SpaceBar',True)
             elif name=='book_wall':
-                pawn.set_actor_location(unreal.Vector(1600,1320,92.15),False,True)
-                pc.set_control_rotation(unreal.Rotator(pitch=0,yaw=90,roll=0));key(world,pc,'W',True)
+                pawn.set_actor_location(unreal.Vector(*wall_start),False,True)
+                pc.set_control_rotation(unreal.Rotator(pitch=0,yaw=0,roll=0));key(world,pc,'W',True)
             elif name=='empty':
                 key(world,pc,'Three',True);pc.set_control_rotation(unreal.Rotator(pitch=-70,yaw=90,roll=0))
             elif name=='restore_off':
                 key(world,pc,'One',True);pc.set_control_rotation(unreal.Rotator(pitch=-6,yaw=90,roll=0))
             elif name in ('walk','sprint','release_shift','jump'):
-                pawn.set_actor_location(unreal.Vector(650,-1400,92.15),False,True);move.stop_movement_immediately()
+                pawn.set_actor_location(unreal.Vector(*walk_start),False,True);move.stop_movement_immediately()
                 pc.set_control_rotation(unreal.Rotator(pitch=0,yaw=90,roll=0))
                 key(world,pc,'W',True)
                 if name in ('sprint','release_shift','jump'):key(world,pc,'LeftShift',True)
                 if name=='jump':key(world,pc,'SpaceBar',True)
-                state['position_start']=[650,-1400,92.15]
+                state['position_start']=list(walk_start)
             elif name=='wall':
-                pawn.set_actor_location(unreal.Vector(1600,1320,92.15),False,True)
-                pc.set_control_rotation(unreal.Rotator(pitch=0,yaw=90,roll=0))
+                pawn.set_actor_location(unreal.Vector(*wall_start),False,True)
+                pc.set_control_rotation(unreal.Rotator(pitch=0,yaw=0,roll=0))
                 key(world,pc,'W',True)
             return
         elapsed=now-state['changed']
@@ -144,7 +147,7 @@ def tick(delta):
         if name in ('walk','release_shift'):assert 285<result['speed']<315 and result['max_walk_speed']==300,result
         if name=='sprint':assert 505<result['speed']<535 and result['max_walk_speed']==520,result
         if name=='jump':
-            result['jump_height_cm']=state['peak_z']-92.15;assert result['jump_height_cm']>40,result
+            result['jump_height_cm']=state['peak_z']-walk_start[2];assert result['jump_height_cm']>40,result
         if name=='wall':
             offset=root.get_editor_property('relative_location');result['wall_retract_cm']=-offset.x
             assert offset.x<-8,result

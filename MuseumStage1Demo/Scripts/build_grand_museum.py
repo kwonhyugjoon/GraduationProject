@@ -74,6 +74,8 @@ def matte_surface(name,rgb,emissive=None):
     mat=unreal.load_asset(path) if library.does_asset_exist(path) else tools.create_asset(
         name,PREFIX+'/Materials',unreal.Material,unreal.MaterialFactoryNew())
     edit.delete_all_material_expressions(mat)
+    if name in ('M_DemoReveal','M_DemoFanGlass'):
+        mat.set_editor_property('used_with_instanced_static_meshes',True)
     color=edit.create_material_expression(mat,unreal.MaterialExpressionConstant3Vector,-475,-110)
     color.set_editor_property('constant',unreal.LinearColor(*rgb,1))
     assert edit.connect_material_property(color,'',unreal.MaterialProperty.MP_BASE_COLOR)
@@ -150,12 +152,13 @@ def architecture_mesh(name,slots,refresh=False):
 
 
 plan = layout()
-architectural_models={'SoftBlock','ArchPanel','ReliefFrame','Fanlight','FlutedPier','ShellCrest'}
+architectural_models={'SoftBlock','ArchPanel','ReliefFrame','ReliefInlay','Fanlight','FlutedPier','ShellCrest','Outcrop','Foliage'}
 meshes = {key:unreal.load_asset('/Engine/BasicShapes/'+key)
           for key in {p['mesh'] for p in plan['parts']}-architectural_models}
 materials = {key:unreal.load_asset('/Game/Stage1/Materials/M_'+('GalleryFloor' if key=='gallery_floor' else key))
-             for key in {p['mat'] for p in plan['parts']} if key not in ('fossil','window_matte','fixture_on','fixture_off','fixture_metal')}
+             for key in {p['mat'] for p in plan['parts']} if key not in ('fossil','window_matte','fixture_on','fixture_off','fixture_metal','frond')}
 materials['gallery_floor']=custom_floor()
+materials['frond']=matte_surface('M_MuseumFrond',(.042,.144,.081))
 materials['fossil']=matte_surface('M_ExhibitFossil',(.34,.245,.158))
 materials['window_matte']=matte_surface('M_NightWindowPanel',(.029,.066,.12))
 materials['fixture_on']=matte_surface('M_NightFixtureLit',(.58,.39,.21),(6.5,3.4,1.5))

@@ -73,11 +73,11 @@
   },
   {
     "asset": "SM_DemoSmallBone",
-    "triangles": 468,
+    "triangles": 1944,
     "dimensions_m": [
-      0.3973,
-      0.1352,
-      0.108
+      0.392,
+      0.1307,
+      0.1028
     ]
   },
   {
@@ -451,11 +451,11 @@
   },
   {
     "asset": "SM_DemoReliefFrame",
-    "triangles": 672,
+    "triangles": 1728,
     "dimensions_m": [
       0.998,
-      0.95,
-      0.957
+      0.96,
+      0.9281
     ]
   },
   {
@@ -600,6 +600,33 @@
       0.3861,
       0.8948,
       0.1574
+    ]
+  },
+  {
+    "asset": "SM_DemoOutcrop",
+    "triangles": 128,
+    "dimensions_m": [
+      0.9972,
+      0.9903,
+      1.0047
+    ]
+  },
+  {
+    "asset": "SM_DemoFoliage",
+    "triangles": 1428,
+    "dimensions_m": [
+      0.8958,
+      0.8409,
+      0.9714
+    ]
+  },
+  {
+    "asset": "SM_DemoReliefInlay",
+    "triangles": 140,
+    "dimensions_m": [
+      0.8,
+      1.0,
+      0.744
     ]
   }
 ]

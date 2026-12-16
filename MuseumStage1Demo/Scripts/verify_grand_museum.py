@@ -417,12 +417,13 @@ def tick(_dt):
                 unreal.GameplayStatics.set_global_time_dilation(game,1.)
                 begin('boss_wide_setup')
         elif phase=='boss_wide_setup':
-            if 'PATROL' in pattern:
+            if 'PATROL' in pattern and not boss.get_editor_property('player_stunned'):
                 assert state.get('minimum_plinth_gap',-1.) >= -.30,state.get('minimum_plinth_gap')
                 report['cases']['dismount_plinth_penetration_cm']=max(0.,-state['minimum_plinth_gap'])
                 boss.set_actor_location(unreal.Vector(-230,-1125,0),False,True)
                 boss.set_actor_rotation(unreal.Rotator(pitch=0,yaw=90,roll=0),True)
                 place(pawn,walk,-315,-456,94)
+                state['before_wide']=boss.get_editor_property('body_impacts')
                 begin('boss_wide')
             assert age<22,(pattern,vec(boss))
         elif phase=='boss_wide':
@@ -432,12 +433,12 @@ def tick(_dt):
             if 'CHASE' in pattern:
                 state['saw_chase']=True
             if state.get('saw_chase') and state['wide_angle']>22.:
-                assert boss.get_editor_property('body_impacts')==0
+                assert boss.get_editor_property('body_impacts')==state['before_wide']
                 report['cases']['live_wide_yaw_degrees']=round(state['wide_angle'],2)
                 begin('boss_settle')
             assert age<6,(pattern,state['wide_angle'],vec(boss),vec(pawn))
         elif phase=='boss_settle':
-            if 'PATROL' in pattern:
+            if 'PATROL' in pattern and not boss.get_editor_property('player_stunned'):
                 assert boss.set_actor_location(unreal.Vector(65,1000,0),False,True)
                 boss.set_actor_rotation(unreal.Rotator(pitch=0,yaw=90,roll=0),True)
                 place(pawn,walk,65,1865,94)
@@ -450,10 +451,11 @@ def tick(_dt):
                 begin('crossing_settle')
             assert age<5,(pattern,vec(boss),vec(pawn))
         elif phase=='crossing_settle':
-            if 'PATROL' in pattern:
+            if 'PATROL' in pattern and not boss.get_editor_property('player_stunned'):
                 boss.set_actor_location(unreal.Vector(-640,-212,0),False,True)
                 boss.set_actor_rotation(unreal.Rotator(pitch=0,yaw=180,roll=0),True)
-                place(pawn,walk,-1450,-212,94)
+                # Allow enough lead to cross the opening before a hit breaks pursuit.
+                place(pawn,walk,-1740,-212,94)
                 begin('boss_west_crossing')
             assert age<10,(pattern,vec(boss))
         elif phase=='boss_west_crossing':

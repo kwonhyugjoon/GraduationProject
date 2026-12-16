@@ -42,23 +42,34 @@ def modules(materials):
     def panel_outline():
         pts=[]
         for cx,cz,start in ((.32,-.31,-pi/2),(.32,.24,0),(-.32,.24,pi/2),(-.32,-.31,pi)):
-            for j in range(6):
-                a=start+j*pi/10
-                lift=.065*sin(2*a) if cz>0 else 0.
-                pts.append((cx+.18*cos(a),cz+.19*sin(a)+lift))
+            for j in range(9):
+                a=start+j*pi/16
+                pts.append((cx+.18*cos(a),cz+.19*sin(a)))
         return pts
+
+    def relief_inlay():
+        # Cover the frame opening with a small overlap beneath the inner bevel.
+        plate('Recessed field',[(.80*x,.80*z) for x,z in panel_outline()],-.5,.5,'FanGlass')
 
     def relief_frame():
         outline=panel_outline()
-        # Back lip, convex torus, shadow gap, concave reveal and bevel into the panel.
-        sections=[
-            [(.995,-.47),(.998,-.22),(.988,.02),(.968,.23),(.944,.31),(.918,.27),(.896,.08)],
-            [(.897,.069),(.850,.045),(.823,.14)],
-            [(.827,.138),(.812,.32),(.790,.47),(.764,.48),(.743,.36),(.718,.13),(.699,-.12)]
-        ]
-        for i,segment in enumerate(sections):
-            loops('Convex and concave frame', [[(x*s,y,z*s) for x,z in outline] for s,y in segment],
-                  ('Limestone','Reveal','Limestone')[i],True)
+        # A closed profile keeps the reveal continuous from both sides of a doorway.
+        front=[(.998,0),(.988,.23),(.953,.41),(.918,.42),(.890,.31),(.868,.17),
+               (.838,.16),(.814,.26),(.79,.44),(.763,.48),(.732,.39),(.707,.21),(.699,0)]
+        profile=front+[(s,-y) for s,y in reversed(front[1:-1])]
+        n=len(outline)
+        verts=[(s*x,y,s*z) for s,y in profile for x,z in outline]
+        faces=[]
+        for j in range(len(profile)):
+            k=(j+1)%len(profile)
+            for i in range(n):
+                q=(i+1)%n
+                faces.append((j*n+i,j*n+q,k*n+q,k*n+i))
+        data=mesh('Rounded double moulding',verts,faces,'Limestone',True).data
+        data.materials.append(materials['Reveal'])
+        for face in data.polygons:
+            if face.index//n in (5,len(profile)-6):
+                face.material_index=1
 
     def fanlight():
         n=32
@@ -124,4 +135,46 @@ def modules(materials):
                     for s,y in ((1,-.41),(1,-.20),(.82,.19),(.57,.38),(.26,.47),(.05,.48))]
             loops('Ridged acanthus and shell crest',layers,'Limestone',True)
 
-    return {'ReliefFrame':relief_frame,'Fanlight':fanlight,'FlutedPier':fluted_pier,'ShellCrest':shell_crest}
+    def outcrop():
+        # Broad bedding planes with a broken, offset crown. Origin stays at the bounds centre.
+        n=11
+        verts=[]
+        faces=[]
+        for z,r,dx,dy in ((-.5,.43,0,0),(-.3,.5,-.02,0),(.08,.46,.01,.02),
+                          (.15,.42,0,.01),(.33,.37,-.025,.04),(.46,.24,-.07,.02)):
+            for i in range(n):
+                a=tau*i/n+.08*sin(i*3.7+z)
+                radius=r*(.96+.07*sin(i*4.7)+.07*cos(i*2.2+z*3))
+                verts.append((dx+radius*cos(a),dy+radius*sin(a),z if z==-.5 else z+.045*sin(i*2.3+z)))
+        for i in range(len(verts)-n):
+            j=i-i%n+(i+1)%n
+            faces.extend(((i,j,i+n),(i+n,j,j+n)))
+        faces.extend((tuple(reversed(range(n))),tuple(range(len(verts)-n,len(verts)))))
+        mesh('Weathered limestone',verts,faces,'StoneGrey')
+
+    def foliage():
+        # Fold each blade along a central rib and curl the older, outer leaves down.
+        for i in range(21):
+            angle=i*2.4
+            reach=.49-.016*i
+            lift=.41+.028*i
+            verts=[]
+            faces=[]
+            for j in range(9):
+                t=j/8
+                width=.003+(.085-.0015*i)*sin(pi*t)**.78
+                a=angle+.26*t
+                r=reach*(.1+.90*t)
+                z=lift*t+(.9-.035*i)*t*(1-t)-.5
+                for side,h in ((-1,0),(0,.47),(1,0),(0,.26)):
+                    verts.append((r*cos(a)-side*width*sin(a),r*sin(a)+side*width*cos(a),z+h*width))
+                if j:
+                    for k in range(4):
+                        a0=(j-1)*4+k
+                        a1=(j-1)*4+(k+1)%4
+                        faces.append((a0,a1,a1+4,a0+4))
+            faces.extend(((0,3,2,1),(32,33,34,35)))
+            mesh('Curved leaf',verts,faces,'Copper')
+
+    return {'ReliefFrame':relief_frame,'ReliefInlay':relief_inlay,'Fanlight':fanlight,'FlutedPier':fluted_pier,
+            'ShellCrest':shell_crest,'Outcrop':outcrop,'Foliage':foliage}

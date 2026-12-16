@@ -26,6 +26,11 @@ public:
     int32 GetHandSlot() const { return HandSlot; }
     bool IsFlashlightOn() const { return bFlashlightOn; }
     bool IsManualReadingReady() const;
+    bool IsManualInUse() const { return bManualReading || ManualReadProgress > 0.f; }
+    bool IsIncapacitated() const { return bIncapacitated; }
+    bool HasSmallBone() const { return bCarryingBone; }
+    void SetCarryingBone(bool bCarrying);
+    void SetIncapacitated(bool bValue);
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Patrol")
     TObjectPtr<UStaticMesh> FlashlightViewMesh;
@@ -78,10 +83,13 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NotebookView;
     UPROPERTY(Transient) TObjectPtr<USpotLightComponent> FlashlightBeam;
     UPROPERTY(Transient) TObjectPtr<UPointLightComponent> HandFill;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> BoneView;
+    bool bCarryingBone = false;
     int32 DisplayedHandSlot = 1;
     EEquipmentTransition TransitionState = EEquipmentTransition::Idle;
     float LowerProgress = 0.f;
     bool bManualReading = false;
+    bool bIncapacitated = false;
     float ManualReadProgress = 0.f;
     float BobPhase = 0.f;
     double WallRetraction = 0.0;

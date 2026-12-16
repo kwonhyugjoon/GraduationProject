@@ -7,7 +7,7 @@ import unreal
 
 review=Path(unreal.Paths.project_dir())/'Saved/Review'
 views=[
-    ('42_Marine_Fossil_Case',(-2510,2290,154),(-2525,2580,125)),
+    ('42_Marine_Fossil_Case',(-2510,2446,154),(-2525,2736,125)),
     ('43_Ammonite_Display',(-1010,2000,94),(-804,2475,192)),
     ('44_Wall_Mounted_Handaxe',(-2745,753,94),(-3054,650,192)),
     ('45_Upper_Adze_And_Fanlight',(-3540,2544,594),(-3663,2915,760)),

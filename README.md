@@ -10,7 +10,7 @@ GraduationProject/
 │  ├─ MuseumStage1Demo.uproject
 │  ├─ Config/                 공통 프로젝트 설정
 │  ├─ Content/                맵·블루프린트·재질·플레이어·애니메이션
-│  ├─ Source/                 달리기·손 장비 C++ 컴포넌트
+│  ├─ Source/                 플레이어·장비·티라노·전시 복구 C++ 코드
 │  ├─ Scripts/                맵 생성·모델 반입·검사 도구
 │  └─ References/FirstPersonBody/  1인칭용 파생 FBX
 ├─ Assets/Player/night_patrol_v15/  최신 Blender·FBX 편집 원본
@@ -31,21 +31,26 @@ GraduationProject/
 
 첫 실행에는 셰이더와 캐시를 다시 만드는 시간이 필요합니다.
 
+## 조작키
+
+**시연 목표**는 2층에서 작은 뼈 한 개를 찾아 1층 중앙의 티라노 전시대에 돌려놓는 것입니다. [시연 순서와 뼈 위치](MuseumStage1Demo/README.md#시연-순서)를 확인하세요.
+
 | 입력 | 동작 |
-|---|---|
-| WASD / 마우스 | 이동 / 시점 |
-| Space / Shift 유지 | 점프 / 달리기 |
-| 1 / 2 / 3 | 손전등 / 인수인계 노트 / 맨손 |
-| 마우스 좌클릭 | 손전등 사용 또는 업무지침서 열기 |
-| E | 시연용 작은 뼈 줍기 및 티라노 전시대에 반환 |
+| --- | --- |
+| `W` `A` `S` `D` / 마우스 이동 | 이동 / 시점 조절 |
+| 왼쪽 `Shift` 누른 채 이동 / `Space` | 달리기 / 점프 |
+| `1` → 좌클릭 | 손전등을 들고 켜기·끄기 |
+| `2` → 좌클릭 | 업무지침서를 들고 펼치기·닫기 |
+| `3` | 주운 작은 뼈를 손에 들기. 없으면 빈손 |
+| `E` | 가까이에서 뼈를 바라보고 줍기 / 전시대 앞쪽 홈을 바라보고 반납 |
+| `Q` | 보유한 뼈를 앞쪽 평지에 내려놓기 |
+| `C` | 색상 변경 창 열기·닫기. 피부·상의·하의·신발 색을 클릭해 선택 |
 
-손전등은 처음에 켜진 상태이며 장비를 바꿔도 스위치 상태를 기억합니다. 야간 조명은 손전등을 사용하는 순찰에 맞춰 낮췄습니다.
-
-발표용 프로토타입에는 티라노 순회와 추격, 작은 뼈 찾기와 반환이 들어 있습니다.
+손전등은 켜진 상태로 시작하며 장비를 바꿔도 스위치 상태를 기억합니다. 색상은 선택 즉시 로컬에 저장되며, 색상 창의 **Reset**으로 초기화할 수 있습니다.
 
 ## 작업 위치
 
-발표용 기본 맵은 `MuseumStage1Demo/Content/Redesign/Maps/L_GrandMuseum.umap`입니다. [프로토타입 안내](MuseumStage1Demo/README.md)에서 시연 순서와 조작법을 확인할 수 있습니다. 공용 캐릭터 원본은 `Assets/Player/night_patrol_v15/`에서 편집합니다.
+발표용 기본 맵은 `MuseumStage1Demo/Content/Redesign/Maps/L_GrandMuseum.umap`입니다. 공용 캐릭터 원본은 `Assets/Player/night_patrol_v15/`에서 편집합니다.
 
 실행 데모를 만들 때는 언리얼에서 패키징하고 출력 폴더를 `MuseumStage1Demo/Build/PlayableDemo/`로 지정합니다.
 

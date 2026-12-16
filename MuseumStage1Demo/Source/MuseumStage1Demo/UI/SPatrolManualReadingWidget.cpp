@@ -81,8 +81,15 @@ void SPatrolManualReadingWidget::Construct(const FArguments& Args)
                             + SConstraintCanvas::Slot()
                             .Anchors(DescriptionAnchors).Offset(FMargin(0))
                             [
-                                SNew(STextBlock).Text(LOCTEXT("Description", "박물관 야간 순찰\n기본 장비 사용 안내"))
-                                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 27))
+                                SNew(STextBlock).Text(LOCTEXT("Controls",
+                                    "1   손전등  ·  좌클릭 켜기 / 끄기\n"
+                                    "2   지침서  ·  좌클릭 펼치기\n"
+                                    "3   작은 뼈 확인 / 빈손\n\n"
+                                    "E   뼈 줍기 / 전시대에 반납\n"
+                                    "Q   앞쪽 평지에 내려놓기\n"
+                                    "C   순찰복 색상 변경\n\n"
+                                    "Shift   달리기     Space   점프"))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 21))
                                 .ColorAndOpacity(Ink)
                                 .AutoWrapText(true)
                                 .Clipping(EWidgetClipping::ClipToBounds)
@@ -98,16 +105,24 @@ void SPatrolManualReadingWidget::Construct(const FArguments& Args)
                             + SConstraintCanvas::Slot()
                             .Anchors(ChapterAnchors).Offset(FMargin(0))
                             [
-                                SNew(STextBlock).Text(LOCTEXT("ChapterTitle", "01 기본 장비"))
-                                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 32))
+                                SNew(STextBlock).Text(LOCTEXT("ChapterTitle", "01  티라노 전시 복구"))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 29))
                                 .ColorAndOpacity(Ink)
                                 .Clipping(EWidgetClipping::ClipToBounds)
                             ]
                             + SConstraintCanvas::Slot()
                             .Anchors(BodyAnchors).Offset(FMargin(0))
                             [
-                                SNew(STextBlock).Text(LOCTEXT("Placeholder", "업무 내용은 추후 연결"))
-                                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 27))
+                                SNew(STextBlock).Text(LOCTEXT("Recovery",
+                                    "입구 오른쪽 계단으로 올라가\n"
+                                    "2층 북서쪽 회랑을 살핀다.\n"
+                                    "반쯤 열린 나무 상자가 단서다.\n\n"
+                                    "작은 뼈는 1층 중앙 전시대\n"
+                                    "앞쪽의 홈에 돌려놓는다.\n\n"
+                                    "티라노는 움직임을 쫓는다.\n"
+                                    "부딪히면 잠시 기절하지만\n"
+                                    "주운 뼈는 잃지 않는다."))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 21))
                                 .ColorAndOpacity(Ink)
                                 .AutoWrapText(true)
                                 .Clipping(EWidgetClipping::ClipToBounds)
