@@ -30,6 +30,7 @@ private:
     // Development-only integration probe. No client can enable this on a running server.
     void TickNetworkProbe();
     void TickEquipmentProbe();
+    void TickManualProbe();
     int32 ProbePhase = 0;
     double ProbeDeadline = 0;
     double ProbeSettleDeadline = 0;

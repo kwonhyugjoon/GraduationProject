@@ -1,10 +1,69 @@
 # 서버 및 장비 동기화 빌드·테스트 결과
 
+검증일: **2026-12-10 (Asia/Seoul)**. 아래는 업무지침서 열람 구현 이후 새로 빌드하고 실제 실행한 최신 결과이다. 이전 날짜의 검증은 하단의 과거 기록으로 보존한다.
+
+## 업무지침서 장착·열람: 최신 결과
+
+| 실제 실행 | 결과 | 로그·검사·명령행·소스 해시 |
+| --- | --- | --- |
+| 박물관 업무지침서 3GPU 정상망 | **26/26 성공** | [result.json](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/result.json) |
+| 박물관 업무지침서 3GPU 120ms/3% | **27/27 성공** | [result.json](Saved/EquipmentNetwork/manual-lag120-loss3-20261210-005756/result.json) |
+| 박물관 손전등·장비 3GPU 120ms/3% | **45/45 성공** | [result.json](Saved/EquipmentNetwork/equipment-lag120-loss3-20261210-010002/result.json) |
+| 기존 서버 기능 정상망 + GPU 채팅 UI | **36/36 성공** | [result.json](Saved/ServerPhase1/network-lag0-loss0-20261210-010348/result.json) |
+| 기존 서버 기능 120ms/3% + GPU 채팅 UI | **37/37 성공** | [result.json](Saved/ServerPhase1/network-lag120-loss3-20261210-010542/result.json) |
+| Editor / 일반 Game 타겟 | **모두 Succeeded** | `Saved/EquipmentNetwork/build-reading-editor.log`, `build-reading-game.log` |
+| UE Automation | **3/3 성공, 실패 0** | [ReadingAutomation](Saved/EquipmentNetwork/ReadingAutomation/index.json) |
+| 전체 에셋 의존성 | **누락 0 / 레지스트리 392항목** | [에셋 검사](Saved/Validation/project_assets_validation.json) |
+
+최종 Editor DLL SHA-256: `24eefed1eb41277b081d89297e29e1e827b206c9313297041e7a66a0c59f7020`. 다섯 UDP 통합 실행이 같은 DLL을 사용했고 각 결과의 C++ 소스 해시가 현재 파일과 일치한다. Game 실행 파일은 컴파일·링크를 검증했으며, GPU 플레이 실행은 별도 UnrealEditor-Cmd `-game` 프로세스이다. 생성 결과는 Git에서 제외한다.
+
+### 실제로 확인한 내용
+
+- 변경하지 않은 `/Game/Redesign/Maps/L_GrandMuseum`에서 독립 `-server -NullRHI` 서버와 별도 **D3D12 GPU 클라이언트 3개**를 실행했다. 각 클라이언트는 800×600 offscreen, 최대 30fps 설정이다. 3대 PC가 아닌 단일 PC의 실제 UDP loopback 시험이다.
+- 기존 좌클릭 입력으로 열람을 시작하고 Esc 입력으로 닫았다. 먼저 읽고 있던 2명의 현재 Reading 상태·책 메시·수렴한 후처리 자세를 늦게 접속한 세 번째 클라이언트까지 확인했다.
+- 장착/열람/닫기에서 3개 클라이언트가 각 3개 캐릭터의 양손 접점을 검사했다. 최종 로그에서 오른손·왼손 모두 3자리 표기 **0.000cm**였다. 판정 기준은 오른손 1cm 미만, 왼손 2cm 미만이며 완화하지 않았다. 이는 실측한 mitten 손바닥 중심과 지정 그립의 비교이며 손가락별 접촉 IK 검사는 아니다.
+- 읽는 동안 고개 회전이 장착 자세에서 15도 이상 달라지고 원격 클라이언트에서 ReadingWeight 중간값이 관측되는지 검사했다. 펼친 두 페이지·양손·숙인 고개와 장착 복귀를 실제 GPU 이미지로 열어 확인했다.
+- 열람 중 걷기/달리기 입력과 Jump를 실제 CharacterMovement 경로에 넣어 위치 변화 2cm 미만, 비낙하, 서버 속도 0을 확인했다. Esc 이후 업무지침서를 든 채 300cm 이상 다시 이동했다.
+- 손전등/빈손 전환 시 Reading 해제, 양쪽 책 메시 제거, 잘못된 행동/슬롯 조합·미정의 행동 거절 및 소유자 정정, Dedicated 서버의 렌더 객체·후처리 미생성을 확인했다.
+- 손전등 ON/OFF·위/아래/극단 조준·그립·장착 이동·환경 조명 픽셀 차이·그림자 비교도 같은 DLL로 재검증했다. 피어별 120ms 지연과 3% 손실 적용 로그를 모두 확인했다. 이 값은 각 송신 방향 기준으로 실제 WAN RTT 측정값을 뜻하지 않는다.
+- 문/셔터·동시 획득·거리 거절·내려놓기·걷기/달리기/점프·원격 이동 애니메이션·채팅 송수신/검증/Slate Enter·4번째 접속 거절·3번째 종료 후 나머지 이동/채팅 유지 회귀는 **L_ServerTest의 공통 네트워크 오브젝트**로 정상망·손실망에서 통과했다. 실제 박물관에 별도 팀 상호작용 아트를 새로 배치하거나 전체 동선을 수동 플레이한 검사는 아니다.
+- Automation은 EquipmentDefinitions(허용 행동·미정의 입력·책등 피벗 보존 포함), ChatPolicy, SprintSavedMoves 3개이다. Python 구문과 `git diff --check`도 검사했다.
+
+### 실제 화면
+
+| 장면 | 정상망 캡처 |
+| --- | --- |
+| 닫힌 책 장착 | [carry](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/manual-carry.png) |
+| 열리는 중간 프레임 | [opening](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/manual-opening.png) |
+| 원격 열람 자세 | [reading](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/manual-reading.png) |
+| 펼친 페이지·양손 근접 | [pages](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/manual-pages.png) |
+| 닫기 후 장착 복귀 | [closed](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/manual-closed.png) |
+| 기존 1인칭 UI | [peer2](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/manual-peer2-ui.png), [peer3](Saved/EquipmentNetwork/manual-lag0-loss0-20261210-005550/manual-peer3-ui.png) |
+| 손실망의 펼친 책/복귀 | [pages](Saved/EquipmentNetwork/manual-lag120-loss3-20261210-005756/manual-pages.png), [closed](Saved/EquipmentNetwork/manual-lag120-loss3-20261210-005756/manual-closed.png) |
+
+inspector 카메라에는 형상 관찰을 위한 **500cd, 그림자 없는 테스트 보조광**을 사용했다. 근접 화면의 밝기/구도는 일반 게임 시점의 조명 품질·노출 평가 자료가 아니다. 원본 맵 조명은 저장/변경하지 않았다. 넓은 inspector 화면의 소유자 본체에는 Owner 전용 3인칭 prop 숨김 규칙이 적용되므로, pages 근접 촬영은 접속 순서와 무관하게 실제 **원격** 플레이어를 선택한다. 각 소유자의 1인칭 UI는 별도 peer2/peer3 캡처로 확인했다.
+
+### 실패 이력과 제한
+
+- 첫 빌드의 DLL 잠금 오류는 에디터 정상 종료 후 해결했다. `build-reading-editor-locked.log`에 보존했다. 강제 종료/미저장 변경 버리기를 하지 않았다.
+- `manual-lag0-loss0-20261210-004433`은 오른손 24cm 보정 오류로 실패했다. 회전 기반 그립 Translation과 왼손 회전 합성 순서를 수정했다.
+- `manual-lag0-loss0-20261210-004805`은 닫힌 책의 왼손 3.8~4.1cm 오차와 첫 접속 프레임의 조기 자세 판정으로 실패했다. 닫힌/열린 지지점을 분리하고 초기화 후 검사하도록 수정했다. 두 실패 결과를 보존했다. 보완 이후 `005113` 25/25 통과했고, 근접 원격 촬영/중간 프레임 저장까지 포함한 최종 결과는 위 26/26·27/27이다.
+- 현재 Launcher UE 5.7.4는 이전에 Server/Client 전용 타겟을 지원하지 않음을 확인했다. 이번에 해당 타겟을 재시도하지 않았으며 **cook된 Server.exe/Client.exe 배포 실행은 미검증**이다. 별도 Editor 기반 Dedicated 실행과 구분한다.
+- **미검증:** 3대 PC/LAN/인터넷, 장시간 수동 조작과 모든 프레임의 주관적인 전환 품질, 전체 박물관 동선에서의 충돌/가림, 고해상도 성능 벤치마크. 보간 중간값과 시작/중간/종료의 실제 정지 화면 확인을 연속 영상 검수로 간주하지 않는다.
+- 기존 손 리그는 손가락 분리가 없는 mitten 형태이다. 새 손가락 리깅/안구 시선 추적/새로운 읽기 클립은 만들지 않았다. 기존 native 상체 후처리·TwoBoneIK와 원본 아트를 재사용했다.
+
+재현 명령과 이동 제한 정책은 SERVER_ARCHITECTURE의 업무지침서 장착·열람 항목에 있다. 이 PC의 `python` 실행 별칭은 사용할 수 없어 UE 내장 Python 3.11.8로 실행했다. 기존 손전등 GPU 픽셀 검사에 필요한 Pillow는 `Saved/ReadingPython`에만 설치했고 전역 Python을 변경하지 않았다. Saved의 에셋 의존성 JSON은 최신 검사로 갱신되므로 아래 과거 390항목 표시는 당시 실행 기록이다.
+
+
+---
+
+## 이전 빌드·테스트 기록
+
 검증일: 2026-12-09 (Asia/Seoul). 모든 결과는 이 PC에서 실제 실행한 결과이다. 소스 검사, Editor 기반 독립 서버, 배포용 Server 실행 파일을 구분한다.
 
 커밋 전 재확인: 2026-12-10. 아래 네 통합 결과의 소스 해시 및 DLL 해시가 현재 파일과 일치하고 Editor/Game 성공 로그, Automation 3/3, 에셋 참조 누락 0을 확인했다. 이번 로컬 커밋 정리에서는 빌드·게임 테스트를 새로 실행하지 않았다. 실행 로그·JSON·화면은 Saved에 보존하며 Git에 포함하지 않는다.
 
-## 상체 자세·그림자 보완 검증 (현재 작업)
+## 상체 자세·그림자 보완 검증 (이전 작업: 2026-12-09)
 
 이번 검증은 아래의 기존 장비 작업과 구분한다. 기준은 동일 브랜치의 미커밋 장비 구현이며 기존 맵/Skeleton/이동 AnimBP/1인칭 원본 에셋을 보존한다.
 

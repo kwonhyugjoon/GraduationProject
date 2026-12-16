@@ -169,3 +169,30 @@ GPU 픽셀 비교에는 Python Pillow가 필요하다(이 작업의 번들 Pytho
 - [Epic: Dedicated Server 설정](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-dedicated-servers-in-unreal-engine)
 - [Epic: CharacterMovement 네트워크](https://dev.epicgames.com/documentation/en-us/unreal-engine/character-movement-component)
 - 정확한 API는 설치된 UE 5.7.4의 CharacterMovementComponent.h, GameModeBase.cpp, NetEmulationHelper.cpp와 실제 컴파일로 확인했다.
+
+
+## 업무지침서 장착·열람 분리 (2026-12-10)
+
+장비 종류는 기존 `Slot`/서버 소유 `WorldItems` 정의를 유지하고, 행동은 `EPatrolItemAction { None, Reading }`으로 분리한다. 현재 조합은 빈손(3/None), 손전등(1/None), 업무지침서 장착(2/None), 열람(2/Reading)이다. 이후 장비도 정의와 허용 행동을 추가하며 슬롯마다 별도 복제 bool을 늘리지 않는다.
+
+`FPatrolEquipmentState.Action`을 기존 Slot·ON 선호·RequestId와 한 RepNotify 구조체로 복제한다. 좌클릭·Esc·슬롯 전환 때만 기존 Reliable 요청을 보낸다. 소유자는 먼저 UI/자세를 예측하고, 서버가 슬롯·행동 조합, 지상 여부, 기존 토큰 제한을 검증하여 승인 또는 정정한다. Reading을 임의의 손전등/빈손에 붙이거나 미정의 enum을 보내면 거절한다. 늦은 접속은 현재 Action을 받아 자세를 재구성한다. 관절 Transform/책 각도/블렌드 가중치는 전송하지 않는다.
+
+열람 시작 시 이동 입력과 현재 속도를 정리하고 Jump를 해제한다. `UNMMovementComponent`는 소유자의 예측 상태와 서버의 승인 상태에서 MaxSpeed/MaxAcceleration을 0으로 하고 CanAttemptJump를 차단한다. UI 포커스만으로 제한하지 않으므로 직접 이동 패킷을 보내도 서버에서 움직이지 않는다. 닫기·다른 슬롯 선택은 Action=None으로 전환하여 기존 걷기/달리기/점프 규칙으로 돌아간다. 카메라 회전·기존 채팅 입력은 유지한다. 공중에서는 열람 시작을 허용하지 않는다. 이 정책은 Dedicated Server의 NMCharacter 경로에 적용한다.
+
+원본 `PatrolEquipment.blend`/1인칭 에셋/팀 애니메이션은 저장하지 않는다. `export_notebook_leaves.py`가 복사한 책에서 피부·소매를 제거하고 종이 중앙면을 나누어 Right/LeftWorld FBX를 파생한다. 절단면은 기존 Paper 머티리얼로 닫는다. 새 uasset 2개만 `/Game/Server/Equipment`에 반입한다. 닫힌 상태는 두 절반을 겹쳐 원래 책을 구성하고, 열람 시 왼쪽 절반을 책등 `(0,-11,0)` 중심으로 150도 펼친다. 오른손 그립을 기준으로 책·오른손이 함께 움직이고, 왼손 TwoBoneIK는 실제 왼쪽 책장 변환의 가장자리를 따라간다. 기존 양손이 같은 가장자리를 향하던 그립 부호도 수정한다.
+
+기존 `ABP_PatrolEquipmentPose`의 native 후처리가 ReadingWeight를 읽어 고개/상체를 책 쪽으로 숙이고, 책과 팔을 읽기 각도로 보간한다. 하체 이동 입력 자세는 유지한다. 열람 가중치는 클라이언트에서만 계산하고 Dedicated Server에서는 책 메시·조명·IK를 생성/계산하지 않는다. 양쪽 책 절반은 TP 그림자를 생성하며 owner-hidden shadow 설정은 기존 단일 월드 그림자 경로를 따른다. 슬롯 해제 시 양쪽 StaticMesh를 비워 잔상 그림자를 방지한다.
+
+검증 명령(프로젝트 폴더 기준):
+
+```powershell
+$EngineRoot = 'C:/Program Files/Epic Games/UE_5.7'
+$TestPython = "$EngineRoot/Engine/Binaries/ThirdParty/Python3/Win64/python.exe"
+& 'C:/Program Files/Blender Foundation/Blender 5.2/blender.exe' -b --python ../Assets/Player/PatrolEquipment/export_notebook_leaves.py
+# Editor 빌드 후: 기존 반입 스크립트에 -NMNotebookLeaves를 주면 새 절반 2개만 반입
+& 'C:/Program Files/Epic Games/UE_5.7/Engine/Binaries/Win64/UnrealEditor-Cmd.exe' "$PWD/MuseumStage1Demo.uproject" -run=pythonscript "-script=$PWD/Scripts/Server/import_world_equipment.py" -NMNotebookLeaves -NullRHI -nosound -unattended
+& $TestPython ./Scripts/Server/run_network_suite.py --manual --render-all --port 17811 --timeout 240
+& $TestPython ./Scripts/Server/run_network_suite.py --manual --render-all --port 17812 --lag 120 --loss 3 --timeout 240
+```
+
+`--manual`도 비 Shipping + 명시적 `-NMNetTest`에서만 작동한다. 실제 로그/캡처는 `Saved/EquipmentNetwork/manual-*`에 두며 Git에 넣지 않는다. inspector 보조광은 테스트 전용 카메라에만 있고 게임 맵에 저장하지 않는다. 실행 결과와 미검증 범위는 TEST_REPORT의 가장 최근 업무지침서 항목을 따른다.

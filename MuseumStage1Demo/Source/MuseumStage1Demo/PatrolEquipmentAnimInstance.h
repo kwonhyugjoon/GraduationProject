@@ -14,6 +14,7 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Equipment Pose") float AimYaw = 0;
     UPROPERTY(BlueprintReadOnly, Category="Equipment Pose") float FlashlightWeight = 0;
     UPROPERTY(BlueprintReadOnly, Category="Equipment Pose") float NotebookWeight = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Equipment Pose") float ReadingWeight = 0;
 protected:
     virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
     virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* Proxy) override;

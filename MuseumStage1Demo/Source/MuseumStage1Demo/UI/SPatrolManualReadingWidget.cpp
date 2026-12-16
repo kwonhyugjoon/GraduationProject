@@ -90,7 +90,7 @@ void SPatrolManualReadingWidget::Construct(const FArguments& Args)
                             + SConstraintCanvas::Slot()
                             .Anchors(CloseHintAnchors).Offset(FMargin(0))
                             [
-                                SNew(STextBlock).Text(LOCTEXT("CloseHint", "좌클릭 닫기"))
+                                SNew(STextBlock).Text(LOCTEXT("CloseHint", "좌클릭/Esc 닫기 · 이동 잠금"))
                                 .Font(FCoreStyle::GetDefaultFontStyle("Regular", 21))
                                 .ColorAndOpacity(Ink)
                                 .Clipping(EWidgetClipping::ClipToBounds)

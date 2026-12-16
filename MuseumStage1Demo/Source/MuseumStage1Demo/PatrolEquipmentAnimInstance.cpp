@@ -14,7 +14,7 @@ struct FPatrolEquipmentAnimProxy : FAnimInstanceProxy
 {
     explicit FPatrolEquipmentAnimProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
     FAnimNode_LinkedInputPose* Input = nullptr;
-    float Pitch = 0, Yaw = 0, Torch = 0, Book = 0;
+    float Pitch = 0, Yaw = 0, Torch = 0, Book = 0, Read = 0;
     FQuat ActorToMesh = FQuat::Identity;
     FTransform TorchGrip, BookGrip;
     bool bInitialized = false;
@@ -27,7 +27,7 @@ struct FPatrolEquipmentAnimProxy : FAnimInstanceProxy
         auto* Mesh = Instance->GetSkelMeshComponent();
         auto* Equipment = Character ? Character->FindComponentByClass<UPatrolEquipmentComponent>() : nullptr;
         if (!Character || !Mesh || !Equipment || Character->GetNetMode() == NM_DedicatedServer)
-        { Torch = Book = 0; return; }
+        { Torch = Book = Read = 0; return; }
         ActorToMesh = Mesh->GetComponentQuat().Inverse() * Character->GetActorQuat();
         // Player view point can belong to a spectator/inspection camera. The
         // locally controlled body must follow input aim, not that camera's view.
@@ -38,6 +38,7 @@ struct FPatrolEquipmentAnimProxy : FAnimInstanceProxy
         Pitch = bInitialized ? FMath::FInterpTo(Pitch, TargetPitch, Dt, Speed) : TargetPitch;
         Yaw = bInitialized ? FMath::FInterpTo(Yaw, TargetYaw, Dt, Speed) : TargetYaw;
         bInitialized = true;
+        Read = Equipment->GetWorldReadingProgress();
         const int32 Slot = Equipment->GetHandSlot();
         const FPatrolWorldItem* Item = Equipment->IsValidSlot(Slot) ? &Equipment->WorldItems[Slot - 1] : nullptr;
         const EPatrolCarryPose Style = Item ? Item->CarryPose : EPatrolCarryPose::None;
@@ -47,7 +48,7 @@ struct FPatrolEquipmentAnimProxy : FAnimInstanceProxy
         if (Style == EPatrolCarryPose::Notebook) BookGrip = Item->GripOffset;
         auto* Pose = CastChecked<UPatrolEquipmentAnimInstance>(Instance);
         Pose->AimPitch = Pitch; Pose->AimYaw = Yaw;
-        Pose->FlashlightWeight = Torch; Pose->NotebookWeight = Book;
+        Pose->FlashlightWeight = Torch; Pose->NotebookWeight = Book; Pose->ReadingWeight = Read;
     }
 
     virtual bool Evaluate(FPoseContext& Output) override
@@ -86,7 +87,7 @@ struct FPatrolEquipmentAnimProxy : FAnimInstanceProxy
         {
             const int32 I = Find(Name); if (I == INDEX_NONE) return;
             FTransform New = CS[I];
-            const FQuat Delta = ActorToMesh * FRotator(FMath::Clamp(Pitch, -65.f, 65.f) * PitchShare, Yaw * YawShare, 0).Quaternion() * ActorToMesh.Inverse();
+            const FQuat Delta = ActorToMesh * FRotator(FMath::Lerp(FMath::Clamp(Pitch, -65.f, 65.f), -35.f, Read) * PitchShare, Yaw * (1.f - Read) * YawShare, 0).Quaternion() * ActorToMesh.Inverse();
             New.SetRotation((Delta * New.GetRotation()).GetNormalized());
             SetSubtree(I, New);
         };
@@ -102,7 +103,7 @@ struct FPatrolEquipmentAnimProxy : FAnimInstanceProxy
         const FVector Up = ActorToMesh.RotateVector(FVector::UpVector);
         const float BookRatio = Book / FMath::Max(Torch + Book, .001f);
         const FQuat TorchRotation = ActorToMesh * FRotator(Pitch + 10.f, Yaw, 0).Quaternion();
-        const FQuat BookRotation = ActorToMesh * FRotator(-10.f, Yaw * .4f, 0).Quaternion();
+        const FQuat BookRotation = ActorToMesh * FRotator(FMath::Lerp(-10.f, -60.f, Read), Yaw * .4f * (1.f - Read), 0).Quaternion();
         auto Arm = [&](bool bLeft)
         {
             const int32 A = Find(bLeft ? TEXT("upperarm_l") : TEXT("upperarm_r"));
@@ -111,18 +112,19 @@ struct FPatrolEquipmentAnimProxy : FAnimInstanceProxy
             if (A == INDEX_NONE || B == INDEX_NONE || C == INDEX_NONE) return;
             const FVector Shoulder = CS[A].GetLocation();
             const FVector TorchPalm = Shoulder + TorchRotation.GetForwardVector() * 32.f - Up * 7.f;
-            FVector BookPalm = Shoulder + Forward * 27.f - Right * 12.f - Up * 8.f;
+            FVector BookPalm = Shoulder + Forward * FMath::Lerp(27.f, 30.f, Read)
+                + Right * FMath::Lerp(-2.f, 8.f, Read) - Up * FMath::Lerp(15.f, 10.f, Read);
             // Use the solved prop's edge as the support target; independent
             // shoulder offsets drift apart when the torso bends or locomotion sways.
             if (bLeft)
             {
                 const int32 RightHand = Find(TEXT("hand_r"));
                 if (RightHand == INDEX_NONE) return;
-                BookPalm = (BookGrip * CS[RightHand]).TransformPosition(FVector(0, -12, 0));
+                BookPalm = (BookGrip * CS[RightHand]).TransformPosition(PatrolGrip::BookLeftLeaf(Read).TransformPosition(PatrolGrip::BookSupport(Read)));
             }
             const FQuat TorchHand = TorchRotation * TorchGrip.GetRotation().Inverse();
             const FQuat BookHand = BookRotation * BookGrip.GetRotation().Inverse();
-            const FQuat HandRotation = bLeft ? BookHand : FQuat::Slerp(TorchHand, BookHand, BookRatio).GetNormalized();
+            const FQuat HandRotation = bLeft ? (BookRotation * PatrolGrip::BookLeftLeaf(Read).GetRotation() * BookGrip.GetRotation().Inverse()) : FQuat::Slerp(TorchHand, BookHand, BookRatio).GetNormalized();
             // Imported hand bones are wrist joints. Place the actual mitten's
             // measured palm center at the prop contact, including the left hand.
             const FVector Palm = bLeft ? BookPalm : FMath::Lerp(TorchPalm, BookPalm, BookRatio);

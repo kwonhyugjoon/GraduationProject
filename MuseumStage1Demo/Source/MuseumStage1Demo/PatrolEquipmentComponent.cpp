@@ -53,8 +53,13 @@ UPatrolEquipmentComponent::UPatrolEquipmentComponent()
     WorldItems[0].GripOffset = FTransform(FRotator(0, 0, -90), PatrolGrip::RightPalm);
     WorldItems[1].Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Server/Equipment/SM_PatrolNotebookWorld.SM_PatrolNotebookWorld")));
     WorldItems[1].CarryPose = EPatrolCarryPose::Notebook;
+    WorldItems[1].bSupportsReading = true;
+    WorldItems[1].ReadingRightLeaf = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Server/Equipment/SM_PatrolNotebookRightWorld.SM_PatrolNotebookRightWorld")));
+    WorldItems[1].ReadingLeftLeaf = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Server/Equipment/SM_PatrolNotebookLeftWorld.SM_PatrolNotebookLeftWorld")));
     // Right palm holds the +Y edge, left palm follows the opposite book edge.
-    WorldItems[1].GripOffset = FTransform(FRotator(0, 0, -90), PatrolGrip::RightPalm + FVector(0, 0, -12));
+    const FQuat BookGripRotation = FRotator(0, 0, -90).Quaternion();
+    WorldItems[1].GripOffset = FTransform(BookGripRotation,
+        PatrolGrip::RightPalm - BookGripRotation.RotateVector(FVector(0, 12, 0)));
 }
 
 void UPatrolEquipmentComponent::BeginPlay()
@@ -164,8 +169,14 @@ void UPatrolEquipmentComponent::ToggleManualReading()
     if (HandSlot == 2 && DisplayedHandSlot == 2 && TransitionState == EEquipmentTransition::Idle
         && NotebookView && NotebookView->GetStaticMesh())
     {
-        bManualReading = !bManualReading;
+        SetManualReading(!bManualReading);
     }
+}
+
+void UPatrolEquipmentComponent::SetManualReading(bool bReading)
+{
+    if (bReading == bManualReading || (bReading && !SupportsReading(HandSlot))) return;
+    RequestEquipment(HandSlot, bFlashlightOn, bReading ? EPatrolItemAction::Reading : EPatrolItemAction::None);
 }
 
 bool UPatrolEquipmentComponent::IsManualReadingReady() const
@@ -280,6 +291,7 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     if (PC->WasInputKeyJustPressed(EKeys::One)) SelectHandSlot(1);
     if (PC->WasInputKeyJustPressed(EKeys::Two)) SelectHandSlot(2);
     if (PC->WasInputKeyJustPressed(EKeys::Three)) SelectHandSlot(3);
+    if (PC->WasInputKeyJustPressed(EKeys::Escape) && bManualReading) SetManualReading(false);
     if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
     {
         if (HandSlot == 2) ToggleManualReading();
@@ -289,8 +301,8 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     // Preserve the original single-player Blueprint behavior.
     if (GetNetMode() == NM_Standalone)
     {
-        bSprinting = PC->IsInputKeyDown(EKeys::LeftShift);
-        Character->GetCharacterMovement()->MaxWalkSpeed = bSprinting ? SprintSpeed : WalkSpeed;
+        bSprinting = !bManualReading && PC->IsInputKeyDown(EKeys::LeftShift);
+        Character->GetCharacterMovement()->MaxWalkSpeed = bManualReading ? 0.f : (bSprinting ? SprintSpeed : WalkSpeed);
     }
     const float EquipmentDeltaTime = UpdateManualReading(DeltaTime);
     if (ManualReadProgress == 0.f) UpdateEquipmentTransition(EquipmentDeltaTime);

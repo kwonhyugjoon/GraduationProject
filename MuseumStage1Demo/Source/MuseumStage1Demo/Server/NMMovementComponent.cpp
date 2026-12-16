@@ -1,5 +1,7 @@
 #include "NMMovementComponent.h"
 #include "GameFramework/Character.h"
+#include "NMCharacter.h"
+#include "../PatrolEquipmentComponent.h"
 
 namespace
 {
@@ -40,9 +42,23 @@ public:
 
 float UNMMovementComponent::GetMaxSpeed() const
 {
+    const auto* Pawn = Cast<ANMCharacter>(GetOwner());
+    if (Pawn && Pawn->Equipment && Pawn->Equipment->IsManualReading()) return 0.f;
     if (MovementMode == MOVE_Walking || MovementMode == MOVE_NavWalking || MovementMode == MOVE_Falling)
         return IsCrouching() ? 150.f : (bWantsSprint ? 520.f : 300.f);
     return Super::GetMaxSpeed();
+}
+
+float UNMMovementComponent::GetMaxAcceleration() const
+{
+    const auto* Pawn = Cast<ANMCharacter>(GetOwner());
+    return Pawn && Pawn->Equipment && Pawn->Equipment->IsManualReading() ? 0.f : Super::GetMaxAcceleration();
+}
+
+bool UNMMovementComponent::CanAttemptJump() const
+{
+    const auto* Pawn = Cast<ANMCharacter>(GetOwner());
+    return !(Pawn && Pawn->Equipment && Pawn->Equipment->IsManualReading()) && Super::CanAttemptJump();
 }
 
 void UNMMovementComponent::UpdateFromCompressedFlags(uint8 Flags)

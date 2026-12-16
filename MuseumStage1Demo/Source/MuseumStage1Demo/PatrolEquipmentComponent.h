@@ -19,7 +19,18 @@ namespace PatrolGrip
 // FBX import reverses Blender's local Y; using Blender coordinates floats the prop.
 inline const FVector RightPalm(.311129, -9.588279, -1.501423);
 inline const FVector LeftPalm(-.197142, -9.156408, -1.816034);
+// Mesh-space spine pivot. Animation and geometry share the same hinge.
+inline FTransform BookLeftLeaf(float Open)
+{
+    const FVector Spine(0, -11, 0);
+    const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(-150.f * Open));
+    return FTransform(Rotation, Spine - Rotation.RotateVector(Spine));
 }
+inline FVector BookSupport(float Open) { return FVector(0, FMath::Lerp(-10.f, 10.f, Open), 0); }
+}
+
+UENUM(BlueprintType)
+enum class EPatrolItemAction : uint8 { None, Reading };
 
 USTRUCT(BlueprintType)
 struct FPatrolEquipmentState
@@ -27,6 +38,7 @@ struct FPatrolEquipmentState
     GENERATED_BODY()
     UPROPERTY(BlueprintReadOnly) int32 Slot = 1;
     UPROPERTY(BlueprintReadOnly) bool bLightOn = true;
+    UPROPERTY(BlueprintReadOnly) EPatrolItemAction Action = EPatrolItemAction::None;
     UPROPERTY() uint32 RequestId = 0;
 };
 
@@ -41,6 +53,9 @@ struct FPatrolWorldItem
     UPROPERTY(EditAnywhere) FName GripSocket = TEXT("hand_r");
     UPROPERTY(EditAnywhere) FTransform GripOffset = FTransform::Identity;
     UPROPERTY(EditAnywhere) bool bHasLight = false;
+    UPROPERTY(EditAnywhere) TSoftObjectPtr<UStaticMesh> ReadingRightLeaf;
+    UPROPERTY(EditAnywhere) TSoftObjectPtr<UStaticMesh> ReadingLeftLeaf;
+    UPROPERTY(EditAnywhere) bool bSupportsReading = false;
     UPROPERTY(EditAnywhere) EPatrolCarryPose CarryPose = EPatrolCarryPose::None;
 };
 
@@ -58,6 +73,13 @@ public:
     int32 GetHandSlot() const { return HandSlot; }
     bool IsFlashlightOn() const { return bFlashlightOn; }
     bool IsManualReadingReady() const;
+    UFUNCTION(BlueprintPure, Category="Patrol") bool IsManualReading() const { return bManualReading; }
+    UFUNCTION(BlueprintCallable, Category="Patrol") void SetManualReading(bool bReading);
+    float GetWorldReadingProgress() const { return WorldReadProgress; }
+    UStaticMeshComponent* GetBookLeftLeaf() const { return WorldBookLeftLeaf; }
+    bool SupportsReading(int32 Slot) const { return IsValidSlot(Slot) && WorldItems[Slot - 1].bSupportsReading; }
+    bool IsValidAction(int32 Slot, EPatrolItemAction Action) const
+    { return Action == EPatrolItemAction::None || (Action == EPatrolItemAction::Reading && SupportsReading(Slot)); }
     bool IsValidSlot(int32 Slot) const { return Slot > 0 && Slot <= WorldItems.Num(); }
     const FPatrolEquipmentState& GetServerState() const { return ReplicatedEquipment; }
     UStaticMeshComponent* GetWorldItemMesh() const { return WorldItemMesh; }
@@ -67,7 +89,7 @@ public:
     // Server-owned definitions: add a new prop/socket here, never accept asset paths from clients.
     UPROPERTY(EditDefaultsOnly, Category="Patrol|World") TArray<FPatrolWorldItem> WorldItems;
     UPROPERTY(EditDefaultsOnly, Category="Patrol|World", meta=(ClampMin="1")) float AimInterpolationSpeed = 16.f;
-    UFUNCTION(Server, Reliable) void ServerRequestEquipment(int32 Slot, bool bLightOn, uint32 RequestId);
+    UFUNCTION(Server, Reliable) void ServerRequestEquipment(int32 Slot, bool bLightOn, uint32 RequestId, EPatrolItemAction Action = EPatrolItemAction::None);
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Patrol")
     TObjectPtr<UStaticMesh> FlashlightViewMesh;
@@ -112,7 +134,7 @@ private:
     void RefreshEquipment();
     void RefreshFlashlight();
     bool WantsFlashlightBeam() const;
-    void RequestEquipment(int32 Slot, bool bLightOn);
+    void RequestEquipment(int32 Slot, bool bLightOn, EPatrolItemAction Action = EPatrolItemAction::None);
     void ApplyEquipmentState(const FPatrolEquipmentState& State);
     UFUNCTION() void OnRep_Equipment();
     UFUNCTION(Client, Reliable) void ClientCorrectEquipment(FPatrolEquipmentState State, uint32 RejectedRequest);
@@ -122,6 +144,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<USceneComponent> WorldRoot;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> WorldItemMesh;
     UPROPERTY(Transient) TObjectPtr<USpotLightComponent> WorldLight;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> WorldBookLeftLeaf;
+    float WorldReadProgress = 0.f;
     int32 WorldDisplayedSlot = INDEX_NONE;
     uint32 LocalRequestId = 0;
     bool bPendingEquipmentRequest = false;

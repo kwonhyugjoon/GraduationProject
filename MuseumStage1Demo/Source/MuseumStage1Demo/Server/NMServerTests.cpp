@@ -19,6 +19,14 @@ bool FNMEquipmentDefinitionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Book definition has no light"), Equipment->WorldItems[1].bHasLight);
     TestEqual(TEXT("Grip bone/socket"), Equipment->WorldItems[0].GripSocket, FName(TEXT("hand_r")));
     TestTrue(TEXT("World props are separate assets"), Equipment->WorldItems[0].Mesh.ToString().Contains(TEXT("/Game/Server/Equipment/")));
+    TestTrue(TEXT("Book permits reading"), Equipment->IsValidAction(2, EPatrolItemAction::Reading));
+    TestFalse(TEXT("Torch cannot read"), Equipment->IsValidAction(1, EPatrolItemAction::Reading));
+    TestFalse(TEXT("Empty cannot read"), Equipment->IsValidAction(3, EPatrolItemAction::Reading));
+    TestFalse(TEXT("Unknown action rejected"), Equipment->IsValidAction(2, static_cast<EPatrolItemAction>(255)));
+    TestTrue(TEXT("Closed leaves coincide"), PatrolGrip::BookLeftLeaf(0).Equals(FTransform::Identity));
+    const FVector Spine(0, -11, 0);
+    TestTrue(TEXT("Hinge does not drift when opened"), PatrolGrip::BookLeftLeaf(1).TransformPosition(Spine).Equals(Spine, .001));
+    TestTrue(TEXT("Open support leaves separate"), FVector::Distance(FVector(0, 12, 0), PatrolGrip::BookLeftLeaf(1).TransformPosition(FVector(0, 10, 0))) > 40);
     return true;
 }
 

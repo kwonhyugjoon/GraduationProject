@@ -10,7 +10,8 @@ world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_wor
 unreal.SystemLibrary.execute_console_command(world, 'Interchange.FeatureFlags.Import.FBX 0')
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 report = {}
-for item in ['Flashlight', 'Notebook']:
+items = ['NotebookRight', 'NotebookLeft'] if '-NMNotebookLeaves' in unreal.SystemLibrary.get_command_line() else ['Flashlight', 'Notebook']
+for item in items:
     name = 'SM_Patrol' + item + 'World'
     options = unreal.FbxImportUI()
     options.set_editor_properties({'automated_import_should_detect_type': False,

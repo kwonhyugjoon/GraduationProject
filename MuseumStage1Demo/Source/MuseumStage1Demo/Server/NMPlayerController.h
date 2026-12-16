@@ -73,4 +73,6 @@ private:
     TMap<TWeakObjectPtr<AActor>, FVector> EquipmentLevelHands;
     TMap<TWeakObjectPtr<AActor>, FQuat> EquipmentLevelHeads;
     double EquipmentMoveUntil = 0;
+    TSet<TWeakObjectPtr<AActor>> ManualBlendSeen;
+    FVector ManualMoveStart = FVector::ZeroVector;
 };

@@ -27,7 +27,10 @@ def main():
     parser.add_argument('--d3d11', action='store_true', help='Use D3D11 for GPU clients when three D3D12 devices exceed local resources')
     parser.add_argument('--museum-smoke', action='store_true', help='Verify three possessed clients on the unchanged L_GrandMuseum map')
     parser.add_argument('--equipment', action='store_true', help='Test replicated held props, lights and aim in GrandMuseum')
+    parser.add_argument('--manual', action='store_true', help='GrandMuseum replicated manual reading, hinged book, UI and movement restriction')
     args = parser.parse_args()
+    if args.manual:
+        args.equipment = True
     if args.render_all:
         if not args.equipment:
             parser.error('--render-all requires --equipment')
@@ -36,7 +39,7 @@ def main():
         parser.error('port/lag/loss outside test limits')
     project = Path(__file__).resolve().parents[2]
     editor = Path(args.engine) / 'Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
-    prefix = 'equipment' if args.equipment else ('museum-smoke' if args.museum_smoke else 'network')
+    prefix = 'manual' if args.manual else 'equipment' if args.equipment else ('museum-smoke' if args.museum_smoke else 'network')
     output = project / ('Saved/EquipmentNetwork' if args.equipment else 'Saved/ServerPhase1') / f'{prefix}-lag{args.lag}-loss{args.loss}-{time.strftime("%Y%m%d-%H%M%S")}'
     output.mkdir(parents=True)
     children, streams = [], []
@@ -56,6 +59,8 @@ def main():
             cmd += [f'-port={args.port}']
         if args.equipment:
             cmd += ['-NMEquipmentTest']
+        if args.manual:
+            cmd += ['-NMManualTest']
         if not server and (args.render_all or (name == 'client1' and args.render_client1)):
             cmd += ['-RenderOffscreen', '-windowed', '-ResX=800' if args.render_all else '-ResX=1280', '-ResY=600' if args.render_all else '-ResY=720', f'-NMRenderedPeer={name[-1]}']
             if name == 'client1':
@@ -107,9 +112,9 @@ def main():
         start('client1', f'127.0.0.1:{args.port}')
         start('client2', f'127.0.0.1:{args.port}')
         if args.equipment:
-            wait('server', 'READY_EQUIPMENT_LATE_JOIN')
+            wait('server', 'READY_MANUAL_LATE_JOIN' if args.manual else 'READY_EQUIPMENT_LATE_JOIN')
             start('client3', f'127.0.0.1:{args.port}')
-            wait('server', 'EQUIPMENT_SUITE_')
+            wait('server', 'MANUAL_SUITE_' if args.manual else 'EQUIPMENT_SUITE_')
             server = text('server')
             checks = re.findall(r'NETCHECK (PASS|FAIL) ([a-z_]+)', server)
             result['checks'] += [{'name': name, 'passed': status == 'PASS'} for status, name in checks]
@@ -118,32 +123,35 @@ def main():
                     f'PktLag set to {args.lag}' in text(n) and f'PktLoss set to {args.loss}' in text(n)
                     for n in ['server', 'client1', 'client2', 'client3'])})
             if args.render_client1:
-                from PIL import Image, ImageChops, ImageStat
                 captures = ['on', 'off', 'up', 'book', 'empty', 'first-person', 'level', 'down', 'walk', 'run', 'shadow', 'shadow-off', 'grip-close', 'extreme-up', 'extreme-down']
+                if args.manual:
+                    captures = ['carry', 'opening', 'reading', 'pages', 'closed', 'flashlight', 'empty']
                 if args.render_all:
-                    captures += ['peer2-first-person', 'peer3-first-person']
+                    captures += ['peer2-ui', 'peer3-ui'] if args.manual else ['peer2-first-person', 'peer3-first-person']
                 for name in captures:
-                    source = project / f'Saved/EquipmentNetwork/equipment-{name}.png'
+                    source = project / f'Saved/EquipmentNetwork/{"manual" if args.manual else "equipment"}-{name}.png'
                     captured = source.exists() and source.stat().st_mtime >= started_at
                     result['checks'].append({'name': 'capture_' + name, 'passed': captured})
                     if captured:
                         shutil.copyfile(source, output / source.name)
-                on = Image.open(output / 'equipment-on.png').convert('L')
-                off = Image.open(output / 'equipment-off.png').convert('L')
-                w, h = on.size
-                roi = (int(w * .15), int(h * .30), int(w * .85), int(h * .76))
-                mean_on = ImageStat.Stat(on.crop(roi)).mean[0]
-                mean_off = ImageStat.Stat(off.crop(roi)).mean[0]
-                result['lighting_pixels'] = {'roi': roi, 'mean_on': mean_on, 'mean_off': mean_off, 'delta': mean_on - mean_off}
-                result['checks'].append({'name': 'remote_lights_change_rendered_environment', 'passed': mean_on - mean_off > 1.0})
-                shadow_on = Image.open(output / 'equipment-shadow.png').convert('L')
-                shadow_off = Image.open(output / 'equipment-shadow-off.png').convert('L')
-                w, h = shadow_on.size
-                roi = (int(w * .1), int(h * .15), int(w * .9), int(h * .65))
-                delta = ImageStat.Stat(ImageChops.difference(shadow_on, shadow_off).crop(roi)).mean[0]
-                result['shadow_pixels'] = {'roi': roi, 'absolute_mean_difference': delta}
-                result['checks'].append({'name': 'single_remote_shadow_scene_visible', 'passed': delta > 1.0})
-            result['passed'] = bool(checks) and 'EQUIPMENT_SUITE_PASSED' in server and all(c['passed'] for c in result['checks'])
+                if not args.manual:
+                    from PIL import Image, ImageChops, ImageStat
+                    on = Image.open(output / 'equipment-on.png').convert('L')
+                    off = Image.open(output / 'equipment-off.png').convert('L')
+                    w, h = on.size
+                    roi = (int(w * .15), int(h * .30), int(w * .85), int(h * .76))
+                    mean_on = ImageStat.Stat(on.crop(roi)).mean[0]
+                    mean_off = ImageStat.Stat(off.crop(roi)).mean[0]
+                    result['lighting_pixels'] = {'roi': roi, 'mean_on': mean_on, 'mean_off': mean_off, 'delta': mean_on - mean_off}
+                    result['checks'].append({'name': 'remote_lights_change_rendered_environment', 'passed': mean_on - mean_off > 1.0})
+                    shadow_on = Image.open(output / 'equipment-shadow.png').convert('L')
+                    shadow_off = Image.open(output / 'equipment-shadow-off.png').convert('L')
+                    w, h = shadow_on.size
+                    roi = (int(w * .1), int(h * .15), int(w * .9), int(h * .65))
+                    delta = ImageStat.Stat(ImageChops.difference(shadow_on, shadow_off).crop(roi)).mean[0]
+                    result['shadow_pixels'] = {'roi': roi, 'absolute_mean_difference': delta}
+                    result['checks'].append({'name': 'single_remote_shadow_scene_visible', 'passed': delta > 1.0})
+            result['passed'] = bool(checks) and ('MANUAL_SUITE_PASSED' if args.manual else 'EQUIPMENT_SUITE_PASSED') in server and all(c['passed'] for c in result['checks'])
             if not result['passed']:
                 result['error'] = 'Equipment assertions failed; inspect logs and captures.'
             return 0 if result['passed'] else 1

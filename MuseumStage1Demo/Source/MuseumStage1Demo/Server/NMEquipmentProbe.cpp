@@ -161,6 +161,79 @@ void ANMGameMode::TickEquipmentProbe()
 #endif
 }
 
+// A separate scenario keeps late-join reading and actual movement rejection
+// independent from the existing flashlight regression suite.
+void ANMGameMode::TickManualProbe()
+{
+#if !UE_BUILD_SHIPPING
+    if (ProbePhase >= 100) return;
+    TArray<ANMPlayerController*> Players;
+    for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (auto* PC = Cast<ANMPlayerController>(It->Get()); PC && PC->bProbeReady && Cast<ANMCharacter>(PC->GetPawn())) Players.Add(PC);
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now < ProbeDeadline) return;
+    auto Send = [&](int32 Command) { for (auto* PC : Players) PC->ClientEquipmentProbe(Command); };
+    auto Check = [&](int32 Command, const TCHAR* Name)
+    {
+        bool bPass = Players.Num() == 3;
+        for (auto* PC : Players) bPass &= PC->ProbeResults.FindRef(Command);
+        ProbeCheck(bPass, Name);
+    };
+    switch (ProbePhase)
+    {
+    case 0:
+        if (Players.Num() != 2) return;
+        for (int32 I = 0; I < Players.Num(); ++I)
+            Players[I]->GetPawn()->TeleportTo(FVector(-400 + I * 240, -2450, 94), FRotator(0, -90, 0), false, true);
+        Send(200); break;
+    case 1: Send(201); break;
+    case 2:
+        for (auto* PC : Players) ProbeCheck(CastChecked<ANMCharacter>(PC->GetPawn())->Equipment->IsManualReading(), TEXT("manual_server_stores_reading"));
+        UE_LOG(LogMuseumServer, Display, TEXT("READY_MANUAL_LATE_JOIN")); break;
+    case 3:
+        if (Players.Num() != 3) return;
+        break;
+    case 4: Send(202); break;
+    case 5: Check(202, TEXT("manual_late_join_current_reading")); Send(200); break;
+    case 6: Send(203); Send(210); break;
+    case 7: Check(203, TEXT("manual_closed_carry_two_hands")); Send(201); break;
+    case 8: Send(204); Send(211); break;
+    case 9: Check(204, TEXT("manual_reading_mesh_hands_head_and_ui")); Send(218); Send(205); break;
+    case 10:
+        Send(206);
+        for (auto* PC : Players)
+        {
+            const auto* Pawn = CastChecked<ANMCharacter>(PC->GetPawn());
+            ProbeCheck(Pawn->Equipment->IsManualReading() && Pawn->GetVelocity().Size() < 1 && Pawn->GetCharacterMovement()->GetMaxSpeed() == 0,
+                TEXT("manual_authority_stops_movement"));
+        }
+        break;
+    case 11: Check(206, TEXT("manual_movement_and_jump_blocked")); Send(207); break;
+    case 12: Send(203); Send(212); break;
+    case 13: Check(203, TEXT("manual_close_returns_carry")); Send(208); break;
+    case 14: Send(209); break;
+    case 15: Check(209, TEXT("manual_close_restores_movement")); Send(201); break;
+    case 16: Send(100); break;
+    case 17: Send(213); Send(214); break;
+    case 18: Check(213, TEXT("manual_switch_to_flashlight_clears_action")); Send(215); break;
+    case 19: Send(213); break;
+    case 20: Check(213, TEXT("manual_invalid_action_rejected_and_owner_corrected")); Send(104); break;
+    case 21: Send(216); Send(217); break;
+    case 22:
+        Check(216, TEXT("manual_empty_clears_both_leaves"));
+        for (auto* PC : Players)
+        {
+            const auto* Pawn = CastChecked<ANMCharacter>(PC->GetPawn());
+            ProbeCheck(!Pawn->Equipment->HasRenderingObjects() && !Pawn->GetMesh()->GetPostProcessInstance(), TEXT("manual_dedicated_no_render_or_pose"));
+        }
+        UE_LOG(LogMuseumServer, Display, TEXT("MANUAL_SUITE_%s"), bProbeFailed ? TEXT("FAILED") : TEXT("PASSED"));
+        ProbePhase = 100; return;
+    default: return;
+    }
+    ++ProbePhase; ProbeDeadline = Now + 3;
+#endif
+}
+
 void ANMPlayerController::TickEquipmentObservation()
 {
 #if !UE_BUILD_SHIPPING
@@ -168,6 +241,14 @@ void ANMPlayerController::TickEquipmentObservation()
         MovingCharacter->AddMovementInput(FVector(0, 1, 0)); // Away from the interior inspection camera.
     for (TActorIterator<ANMCharacter> It(GetWorld()); It; ++It)
     {
+        const float Read = It->Equipment->GetWorldReadingProgress();
+        if (!It->IsLocallyControlled() && Read > .1f && Read < .9f)
+        {
+            if (!ManualBlendSeen.Contains(*It) && EquipmentTestCamera.IsValid() && FParse::Param(FCommandLine::Get(), TEXT("NMManualTest"))
+                && FParse::Param(FCommandLine::Get(), TEXT("NMRenderCapture")))
+                FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("EquipmentNetwork/manual-opening.png"), false, false);
+            ManualBlendSeen.Add(*It);
+        }
         if (It->IsLocallyControlled() || !It->Equipment->GetWorldLight() || It->Equipment->GetHandSlot() != 1) continue;
         const float Target = FRotator::NormalizeAxis(It->GetBaseAimRotation().Pitch) + 10;
         const float Actual = FRotator::NormalizeAxis(It->Equipment->GetWorldLight()->GetComponentRotation().Pitch);
@@ -183,6 +264,120 @@ void ANMPlayerController::ClientEquipmentProbe_Implementation(int32 Command)
     auto* PlayerPawn = Cast<ANMCharacter>(GetPawn());
     if (!PlayerPawn) return;
     auto* Equipment = PlayerPawn->Equipment.Get();
+    if (Command >= 200 && Command <= 218)
+    {
+        if (Command == 200) { ManualBlendSeen.Reset(); Equipment->SetManualReading(false); Equipment->SelectHandSlot(2); SetControlRotation(FRotator(0, -90, 0)); }
+        if ((Command == 201 && !Equipment->IsManualReading()) || (Command == 207 && Equipment->IsManualReading()))
+        {
+            const FKey Key = Command == 201 ? EKeys::LeftMouseButton : EKeys::Escape;
+            InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f, -1,
+                IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(GetPlatformUserId())));
+            FTimerHandle Handle;
+            GetWorld()->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, Key]
+            {
+                InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f, -1,
+                    IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(GetPlatformUserId())));
+            }), .15f, false);
+        }
+        if (Command == 205 || Command == 208)
+        {
+            ManualMoveStart = PlayerPawn->GetActorLocation();
+            PlayerPawn->SetSprint(true);
+            EquipmentMoveUntil = GetWorld()->GetTimeSeconds() + 2;
+            if (Command == 205) PlayerPawn->Jump();
+        }
+        if (Command == 215)
+        {
+            Equipment->ServerRequestEquipment(1, true, 0xffff1000, EPatrolItemAction::Reading);
+            Equipment->ServerRequestEquipment(1, true, 0xffff1001, static_cast<EPatrolItemAction>(255));
+        }
+        if (Command == 202 || Command == 203 || Command == 204 || Command == 206 || Command == 209 || Command == 213 || Command == 216)
+        {
+            bool bPass = true; int32 Count = 0, ReadingCount = 0;
+            for (TActorIterator<ANMCharacter> It(GetWorld()); It; ++It)
+            {
+                ++Count;
+                auto* Other = It->Equipment.Get();
+                auto* Body = It->GetMesh();
+                auto* Pose = Cast<UPatrolEquipmentAnimInstance>(Body->GetPostProcessInstance());
+                auto* Right = Other->GetWorldItemMesh(); auto* Left = Other->GetBookLeftLeaf();
+                if (!Pose || !Right || !Left) { bPass = false; continue; }
+                const bool bReading = Other->IsManualReading();
+                ReadingCount += bReading;
+                if (Command == 202)
+                {
+                    if (bReading) bPass &= Right->GetStaticMesh() && Left->GetStaticMesh() && Pose->ReadingWeight > .98;
+                    continue; // two reading peers plus the newly joined flashlight peer
+                }
+                if (Command == 203 || Command == 204)
+                {
+                    const bool bExpectedRead = Command == 204;
+                    const FVector RP = Body->GetSocketTransform(TEXT("hand_r")).TransformPosition(PatrolGrip::RightPalm);
+                    const FVector LP = Body->GetSocketTransform(TEXT("hand_l")).TransformPosition(PatrolGrip::LeftPalm);
+                    const double RError = FVector::Distance(RP, Right->GetComponentTransform().TransformPosition(FVector(0, 12, 0)));
+                    const double LError = FVector::Distance(LP, Left->GetComponentTransform().TransformPosition(PatrolGrip::BookSupport(Pose->ReadingWeight)));
+                    bPass &= Other->GetHandSlot() == 2 && bReading == bExpectedRead && Right->GetStaticMesh() && Left->GetStaticMesh();
+                    bPass &= Pose->NotebookWeight > .98 && Pose->FlashlightWeight < .01 && RError < 1 && LError < 2;
+                    bPass &= bExpectedRead ? Pose->ReadingWeight > .98 : Pose->ReadingWeight < .01;
+                    bPass &= Right->IsVisible() == !It->IsLocallyControlled() && Left->IsVisible() == !It->IsLocallyControlled();
+                    const FQuat Head = Body->GetSocketTransform(TEXT("head"), RTS_Component).GetRotation();
+                    if (!bExpectedRead) EquipmentLevelHeads.Add(*It, Head);
+                    if (bExpectedRead)
+                    {
+                        const FQuat* CarryHead = EquipmentLevelHeads.Find(*It);
+                        bPass &= CarryHead && FMath::RadiansToDegrees(Head.AngularDistance(*CarryHead)) > 15;
+                        if (It->IsLocallyControlled()) bPass &= Other->IsManualReadingReady();
+                        else bPass &= ManualBlendSeen.Contains(*It);
+                    }
+                    UE_LOG(LogMuseumServer, Display, TEXT("MANUAL_POSE command=%d actor=%s reading=%d blend=%.3f right_cm=%.3f left_cm=%.3f head=%s pass=%d"),
+                        Command, *It->GetName(), bReading, Pose->ReadingWeight, RError, LError,
+                        *Body->GetSocketTransform(TEXT("head"), RTS_Component).Rotator().ToCompactString(), bPass);
+                }
+                if (Command == 206) bPass &= bReading && It->GetVelocity().Size() < 1 && !It->GetCharacterMovement()->IsFalling();
+                if (Command == 209) bPass &= !bReading && Other->GetHandSlot() == 2;
+                if (Command == 213) bPass &= !bReading && Other->GetHandSlot() == 1 && !Left->GetStaticMesh() && Pose->ReadingWeight < .01 && Pose->FlashlightWeight > .98;
+                if (Command == 216) bPass &= !bReading && Other->GetHandSlot() == 3 && !Right->GetStaticMesh() && !Left->GetStaticMesh() && Pose->NotebookWeight < .01;
+            }
+            if (Command == 202) bPass &= ReadingCount == 2;
+            if (Command == 206) bPass &= FVector::Distance(ManualMoveStart, PlayerPawn->GetActorLocation()) < 2;
+            if (Command == 209) bPass &= FVector::Distance(ManualMoveStart, PlayerPawn->GetActorLocation()) > 300;
+            ServerProbeResult(Command, bPass && Count == 3);
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("NMRenderCapture")) && (Command == 210 || Command == 211 || Command == 212 || Command == 214 || Command == 217 || Command == 218))
+        {
+            if (!EquipmentTestCamera.IsValid())
+            {
+                auto* Inspector = GetWorld()->SpawnActor<ACameraActor>(FVector(-600, -2800, 225), (FVector(-160, -2450, 130) - FVector(-600, -2800, 225)).Rotation());
+                Inspector->GetCameraComponent()->FieldOfView = 65;
+                auto* Fill = NewObject<UPointLightComponent>(Inspector, TEXT("ManualInspectionFill"));
+                Fill->SetupAttachment(Inspector->GetRootComponent()); Fill->SetIntensityUnits(ELightUnits::Candelas);
+                Fill->SetIntensity(500); Fill->SetAttenuationRadius(1200); Fill->SetCastShadows(false); Fill->RegisterComponent();
+                EquipmentTestCamera = Inspector; SetViewTarget(Inspector);
+            }
+            if (Command == 218 && EquipmentTestCamera.IsValid())
+            {
+                // Select a remote reader rather than assuming a connection order.
+                for (TActorIterator<ANMCharacter> It(GetWorld()); It; ++It)
+                {
+                    if (It->IsLocallyControlled() || It->Equipment->GetHandSlot() != 2) continue;
+                    const FVector Target = It->Equipment->GetWorldItemMesh()->GetComponentLocation();
+                    const FVector Location = Target + It->GetActorForwardVector() * 60 - It->GetActorRightVector() * 90 + FVector(0, 0, 90);
+                    EquipmentTestCamera->GetCameraComponent()->FieldOfView = 55;
+                    EquipmentTestCamera->SetActorLocationAndRotation(Location, (Target - Location).Rotation());
+                    UE_LOG(LogMuseumServer, Display, TEXT("MANUAL_REMOTE_CAMERA actor=%s target=%s"), *It->GetName(), *Target.ToCompactString());
+                    break;
+                }
+            }
+            const TCHAR* Label = Command == 218 ? TEXT("pages") : Command == 210 ? TEXT("carry") : Command == 211 ? TEXT("reading") : Command == 212 ? TEXT("closed") : Command == 214 ? TEXT("flashlight") : TEXT("empty");
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("EquipmentNetwork") / (FString(TEXT("manual-")) + Label + TEXT(".png")), false, false);
+        }
+        if (Command == 211)
+        {
+            int32 Peer = 0; FParse::Value(FCommandLine::Get(), TEXT("NMRenderedPeer="), Peer);
+            if (Peer > 1) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("EquipmentNetwork") / FString::Printf(TEXT("manual-peer%d-ui.png"), Peer), true, false);
+        }
+        return;
+    }
     if (Command == 100)
     {
         Equipment->SelectHandSlot(1);
@@ -275,7 +470,7 @@ void ANMPlayerController::ClientEquipmentProbe_Implementation(int32 Command)
             if (Command == 138)
             {
                 const FVector LeftPalm = Body->GetSocketTransform(TEXT("hand_l")).TransformPosition(PatrolGrip::LeftPalm);
-                const FVector LeftEdge = Mesh->GetComponentTransform().TransformPosition(FVector(0, -12, 0));
+                const FVector LeftEdge = Other->GetBookLeftLeaf()->GetComponentTransform().TransformPosition(PatrolGrip::BookSupport(Pose->ReadingWeight));
                 const double LeftError = FVector::Distance(LeftPalm, LeftEdge);
                 bPass &= Slot == 2 && Pose->NotebookWeight > .98f && Pose->FlashlightWeight < .01f && LeftError < 12;
                 UE_LOG(LogMuseumServer, Display, TEXT("POSE_BOOK actor=%s left_edge_error_cm=%.2f"), *It->GetName(), LeftError);
@@ -303,7 +498,7 @@ void ANMPlayerController::ClientEquipmentProbe_Implementation(int32 Command)
                 TArray<USkeletalMeshComponent*> Bodies; It->GetComponents(Bodies);
                 for (auto* View : Bodies) if (View != Body) bPass &= !View->CastShadow;
                 TArray<UStaticMeshComponent*> Props; It->GetComponents(Props);
-                for (auto* View : Props) if (View != Mesh) bPass &= !View->CastShadow;
+                for (auto* View : Props) if (View != Mesh && View != Other->GetBookLeftLeaf()) bPass &= !View->CastShadow;
                 const FVector ExpectedLens = Mesh->GetComponentTransform().TransformPosition(FVector(18.9, 0, 0));
                 if (!It->IsLocallyControlled()) bPass &= FVector::Distance(ExpectedLens, Light->GetComponentLocation()) < .2;
                 UE_LOG(LogMuseumServer, Display, TEXT("POSE_SHADOW actor=%s body_cast=%d hidden_cast=%d visible_beams=%d lens=%s"), *It->GetName(), Body->CastShadow, Body->bCastHiddenShadow, VisibleBeams, *ExpectedLens.ToCompactString());
@@ -337,7 +532,7 @@ void ANMPlayerController::ClientEquipmentProbe_Implementation(int32 Command)
                 if (Command == 108) bPass &= !Other->IsFlashlightOn() && !bLightVisible;
                 if (Command == 126) bPass &= bLightVisible == (Other->IsFlashlightOn() && !bLocal);
             }
-            if (Command == 109) bPass &= Slot == 2 && bMesh && Mesh->GetStaticMesh()->GetName().Contains(TEXT("NotebookWorld")) && !bLightVisible;
+            if (Command == 109) bPass &= Slot == 2 && bMesh && Mesh->GetStaticMesh()->GetName().Contains(TEXT("Notebook")) && !bLightVisible;
             if ((Command == 107 || Command == 109) && bMesh)
             {
                 for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)

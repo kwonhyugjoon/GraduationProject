@@ -1,4 +1,5 @@
 #include "PatrolEquipmentComponent.h"
+#include "PatrolEquipmentAnimInstance.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -6,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 
 void UPatrolEquipmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -14,13 +16,15 @@ void UPatrolEquipmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimePrope
     DOREPLIFETIME(UPatrolEquipmentComponent, ReplicatedEquipment);
 }
 
-void UPatrolEquipmentComponent::RequestEquipment(int32 Slot, bool bLightOn)
+void UPatrolEquipmentComponent::RequestEquipment(int32 Slot, bool bLightOn, EPatrolItemAction Action)
 {
-    if (!Character || !IsValidSlot(Slot)) return;
+    if (!Character || !IsValidSlot(Slot) || !IsValidAction(Slot, Action)) return;
+    if (Action == EPatrolItemAction::Reading && !Character->GetCharacterMovement()->IsMovingOnGround()) return;
     if (Character->HasAuthority())
     {
         ReplicatedEquipment.Slot = Slot;
         ReplicatedEquipment.bLightOn = bLightOn;
+        ReplicatedEquipment.Action = Action;
         ApplyEquipmentState(ReplicatedEquipment);
         Character->ForceNetUpdate();
         return;
@@ -31,19 +35,20 @@ void UPatrolEquipmentComponent::RequestEquipment(int32 Slot, bool bLightOn)
     ++LocalRequestId;
     bPendingEquipmentRequest = true;
     FPatrolEquipmentState Predicted;
-    Predicted.Slot = Slot; Predicted.bLightOn = bLightOn;
+    Predicted.Slot = Slot; Predicted.bLightOn = bLightOn; Predicted.Action = Action;
     ApplyEquipmentState(Predicted);
-    ServerRequestEquipment(Slot, bLightOn, LocalRequestId);
+    ServerRequestEquipment(Slot, bLightOn, LocalRequestId, Action);
 }
 
-void UPatrolEquipmentComponent::ServerRequestEquipment_Implementation(int32 Slot, bool bLightOn, uint32 RequestId)
+void UPatrolEquipmentComponent::ServerRequestEquipment_Implementation(int32 Slot, bool bLightOn, uint32 RequestId, EPatrolItemAction Action)
 {
     Character = Cast<ACharacter>(GetOwner());
     if (!Character || !Character->HasAuthority()) return;
     const double Now = GetWorld()->GetTimeSeconds();
     EquipmentTokens = FMath::Min(8.0, EquipmentTokens + FMath::Max(0.0, Now - LastEquipmentRequestTime) * 8.0);
     LastEquipmentRequestTime = Now;
-    const bool bAllowed = EquipmentTokens >= 1.0 && IsValidSlot(Slot);
+    const bool bAllowed = EquipmentTokens >= 1.0 && IsValidSlot(Slot) && IsValidAction(Slot, Action)
+        && (Action != EPatrolItemAction::Reading || Character->GetCharacterMovement()->IsMovingOnGround());
     EquipmentTokens = FMath::Max(0.0, EquipmentTokens - 1.0);
     // The stored ON preference can survive holstering, but only a configured light
     // item can emit light. Clients never submit a mesh, socket, transform or intensity.
@@ -54,6 +59,7 @@ void UPatrolEquipmentComponent::ServerRequestEquipment_Implementation(int32 Slot
     }
     ReplicatedEquipment.Slot = Slot;
     ReplicatedEquipment.bLightOn = bLightOn;
+    ReplicatedEquipment.Action = Action;
     ReplicatedEquipment.RequestId = RequestId;
     ApplyEquipmentState(ReplicatedEquipment);
     Character->ForceNetUpdate();
@@ -81,7 +87,14 @@ void UPatrolEquipmentComponent::ApplyEquipmentState(const FPatrolEquipmentState&
 {
     HandSlot = IsValidSlot(State.Slot) ? State.Slot : 3;
     bFlashlightOn = State.bLightOn;
-    if (HandSlot != 2) bManualReading = false;
+    const bool bWasReading = bManualReading;
+    bManualReading = SupportsReading(HandSlot) && State.Action == EPatrolItemAction::Reading;
+    if (bManualReading && !bWasReading)
+    {
+        Character->StopJumping();
+        Character->ConsumeMovementInputVector();
+        Character->GetCharacterMovement()->StopMovementImmediately();
+    }
     RefreshFlashlight();
     // Always refresh the world light immediately; transitions remain local cosmetics.
     if (WorldLight && (HandSlot != 1 || !bFlashlightOn)) WorldLight->SetVisibility(false);
@@ -103,6 +116,14 @@ void UPatrolEquipmentComponent::CreateWorldEquipment()
     WorldItemMesh->SetCastHiddenShadow(true);
     WorldItemMesh->SetVisibility(false);
     WorldItemMesh->RegisterComponent();
+    WorldBookLeftLeaf = NewObject<UStaticMeshComponent>(Character, TEXT("PatrolBookLeftLeaf"));
+    WorldBookLeftLeaf->SetupAttachment(WorldRoot);
+    WorldBookLeftLeaf->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    WorldBookLeftLeaf->SetOwnerNoSee(true);
+    WorldBookLeftLeaf->SetCastShadow(true);
+    WorldBookLeftLeaf->SetCastHiddenShadow(true);
+    WorldBookLeftLeaf->SetVisibility(false);
+    WorldBookLeftLeaf->RegisterComponent();
     WorldLight = NewObject<USpotLightComponent>(Character, TEXT("PatrolWorldBeam"));
     WorldLight->SetupAttachment(WorldRoot);
     // Emit beyond the +17.4 cm lens, outside the opaque casing.
@@ -130,7 +151,10 @@ void UPatrolEquipmentComponent::UpdateWorldEquipment(float DeltaTime)
     if (WorldDisplayedSlot != HandSlot)
     {
         WorldDisplayedSlot = HandSlot;
-        UStaticMesh* Mesh = Definition ? Definition->Mesh.LoadSynchronous() : nullptr;
+        const bool bBook = Definition && Definition->bSupportsReading;
+        UStaticMesh* Mesh = Definition ? (bBook ? Definition->ReadingRightLeaf.LoadSynchronous() : Definition->Mesh.LoadSynchronous()) : nullptr;
+        WorldBookLeftLeaf->EmptyOverrideMaterials();
+        WorldBookLeftLeaf->SetStaticMesh(bBook ? Definition->ReadingLeftLeaf.LoadSynchronous() : nullptr);
         // SetStaticMesh does not discard per-component material overrides. Do not
         // carry flashlight MIDs into the book (or book materials back into the torch).
         WorldItemMesh->EmptyOverrideMaterials();
@@ -144,7 +168,11 @@ void UPatrolEquipmentComponent::UpdateWorldEquipment(float DeltaTime)
         }
         for (int32 Index = 0; Index < WorldItemMesh->GetNumMaterials(); ++Index) WorldItemMesh->CreateDynamicMaterialInstance(Index);
     }
+    WorldReadProgress = FMath::FInterpTo(WorldReadProgress, bManualReading ? 1.f : 0.f, DeltaTime, 10.f);
+    const auto* Pose = Cast<UPatrolEquipmentAnimInstance>(Character->GetMesh()->GetPostProcessInstance());
+    WorldBookLeftLeaf->SetRelativeTransform(PatrolGrip::BookLeftLeaf(Pose ? Pose->ReadingWeight : WorldReadProgress));
     const bool bRemote = !Character->IsLocallyControlled();
+    WorldBookLeftLeaf->SetVisibility(bRemote && WorldBookLeftLeaf->GetStaticMesh());
     const bool bHasMesh = Definition && WorldItemMesh->GetStaticMesh();
     WorldItemMesh->SetVisibility(bRemote && bHasMesh);
     const bool bLight = bRemote && bHasMesh && Definition->bHasLight && bFlashlightOn;
