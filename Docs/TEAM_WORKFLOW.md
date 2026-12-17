@@ -20,7 +20,7 @@ Git의 최상위는 `GraduationProject/`입니다. `MuseumStage1Demo/` 안에 �
 
 새 에셋을 추가할 때는 필요한 설정·코드·반입 원본도 함께 확인합니다. 폴더별 용도와 작업 위치는 [README](../README.md)를 참고합니다.
 
-`Saved`, `Intermediate`, `DerivedDataCache`, `Binaries`, 백업, 로그, 검사 결과, 배포 ZIP은 올리지 않습니다. 실행 데모는 패키징 결과물 전체를 별도 배포 경로로 전달합니다.
+`Saved`, `Intermediate`, `DerivedDataCache`, `Binaries`, 백업, 로그, 검사 결과, 일반 빌드 ZIP은 올리지 않습니다. 발표용 `MuseumStage1Demo/MuseumStage1Demo-Win64.zip` 한 개만 Git LFS로 공유합니다. 실행 데모는 패키징 결과물 전체를 별도 배포 경로로 전달합니다.
 
 외부 자료를 사용하면 [외부 자료 기록](EXTERNAL_RESOURCES.md)에 출처와 사용 내용을 적고 관련 변경과 함께 커밋합니다.
 

@@ -1,6 +1,10 @@
 # 자연사 박물관 발표용 프로토타입
 
-Unreal Engine 5.7에서 `MuseumStage1Demo.uproject`를 열고 Play를 누른다. 시작 맵은 `/Game/Redesign/Maps/L_GrandMuseum`이다.
+**[Windows 64비트 데모 다운로드 · ZIP 약 266 MB](https://github.com/kwonhyugjoon/GraduationProject/raw/refs/heads/main/MuseumStage1Demo/MuseumStage1Demo-Win64.zip)**
+
+압축을 모두 풀고 최상단의 `MuseumStage1Demo.exe`를 실행한다. 종료는 `Alt + F4`를 누른다. Microsoft Visual C++ 런타임이 필요하다는 안내가 뜨면 동봉한 `Engine/Extras/Redist/en-us/vc_redist.x64.exe`를 설치한다.
+
+에디터에서 작업할 때는 Unreal Engine 5.7에서 `MuseumStage1Demo.uproject`를 열고 Play를 누른다. 시작 맵은 `/Game/Redesign/Maps/L_GrandMuseum`이다.
 
 [전체 조작키](../README.md#조작키) · [처음 실행](../README.md#처음-실행)
 

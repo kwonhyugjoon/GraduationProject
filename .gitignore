@@ -11,6 +11,7 @@ Backups/
 Review/
 Validation/
 *.zip
+!/MuseumStage1Demo/MuseumStage1Demo-Win64.zip
 *.7z
 *.pak
 *.ucas

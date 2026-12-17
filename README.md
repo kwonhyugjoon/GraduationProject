@@ -1,5 +1,9 @@
 # GraduationProject
 
+**[Windows 64비트 데모 다운로드 · ZIP 약 266 MB](https://github.com/kwonhyugjoon/GraduationProject/raw/refs/heads/main/MuseumStage1Demo/MuseumStage1Demo-Win64.zip)**
+
+발표 PC에서는 위 파일 하나만 받아 **모두 압축 풀기**를 선택하고, 압축을 푼 폴더의 `MuseumStage1Demo.exe`를 실행합니다. `Engine`과 `MuseumStage1Demo` 폴더를 실행 파일과 함께 두세요. Git, Git LFS, 언리얼 엔진은 설치할 필요가 없습니다. [조작키](#조작키) · [시연 순서](MuseumStage1Demo/README.md#시연-순서)
+
 졸업작품 전체를 관리하는 팀 공유 저장소입니다. 현재는 1스테이지 발표용 프로토타입과 순찰자 모델 원본을 포함합니다.
 
 초기 버전: **AI를 사용한 1차 데모 — 1스테이지 맵과 맵 이동만 구현**
