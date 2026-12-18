@@ -1,8 +1,8 @@
 using UnrealBuildTool;
 
-public class MuseumStage1Demo : ModuleRules
+public class NightAtTheMuseum : ModuleRules
 {
-    public MuseumStage1Demo(ReadOnlyTargetRules Target) : base(Target)
+    public NightAtTheMuseum(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         if (Target.bBuildEditor) PrivateDependencyModuleNames.Add("ApplicationCore");

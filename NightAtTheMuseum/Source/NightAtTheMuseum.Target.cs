@@ -1,13 +1,13 @@
 using UnrealBuildTool;
 using System.Collections.Generic;
 
-public class MuseumStage1DemoTarget : TargetRules
+public class NightAtTheMuseumTarget : TargetRules
 {
-    public MuseumStage1DemoTarget(TargetInfo Target) : base(Target)
+    public NightAtTheMuseumTarget(TargetInfo Target) : base(Target)
     {
         Type = TargetType.Game;
         DefaultBuildSettings = BuildSettingsVersion.V6;
         IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_7;
-        ExtraModuleNames.Add("MuseumStage1Demo");
+        ExtraModuleNames.Add("NightAtTheMuseum");
     }
 }

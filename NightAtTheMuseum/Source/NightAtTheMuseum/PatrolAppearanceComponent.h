@@ -8,7 +8,7 @@ class UMaterialInterface;
 class SWidget;
 
 UCLASS(ClassGroup=(Patrol), meta=(BlueprintSpawnableComponent))
-class MUSEUMSTAGE1DEMO_API UPatrolAppearanceComponent : public UActorComponent
+class NIGHTATTHEMUSEUM_API UPatrolAppearanceComponent : public UActorComponent
 {
     GENERATED_BODY()
 

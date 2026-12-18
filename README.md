@@ -1,4 +1,4 @@
-# Night Museum · 클라이언트 1
+# NightAtTheMuseum · 클라이언트 1
 
 `client-1` 브랜치에서 1인칭 조작과 장비의 상호작용을 시험한다. UE 5.7의 기본 테스트 맵을 사용한다. 박물관 전체와 발표용 실행 파일은 [demo 브랜치](https://github.com/kwonhyugjoon/GraduationProject/tree/demo)에 보관한다.
 
@@ -6,7 +6,7 @@
 
 1. Git LFS를 설치하고 `client-1`에서 `git lfs pull`을 실행한다.
 2. Windows에서 Visual Studio 2022 C++ 게임 개발 도구와 Unreal Engine 5.7을 준비한다.
-3. [MuseumStage1Demo.uproject](MuseumStage1Demo/MuseumStage1Demo.uproject)를 열어 에디터 모듈을 빌드하고 Play를 누른다. 기존 블루프린트 참조를 유지하기 위해 프로젝트와 모듈 이름을 유지했다.
+3. [NightAtTheMuseum.uproject](NightAtTheMuseum/NightAtTheMuseum.uproject)를 열어 에디터 모듈을 빌드하고 Play를 누른다. 기존 블루프린트의 모듈 참조는 `DefaultEngine.ini`의 `CoreRedirects` 설정으로 연결한다.
 
 | 조작 | 동작 |
 | --- | --- |
@@ -25,13 +25,11 @@
 
 ```powershell
 $engine = 'C:\Program Files\Epic Games\UE_5.7\Engine'
-$project = (Resolve-Path 'MuseumStage1Demo\MuseumStage1Demo.uproject').Path
-$test = (Resolve-Path 'MuseumStage1Demo\Scripts\verify_patrol_equipment.py').Path
-& "$engine\Build\BatchFiles\Build.bat" MuseumStage1DemoEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE
+$project = (Resolve-Path 'NightAtTheMuseum\NightAtTheMuseum.uproject').Path
+$test = (Resolve-Path 'NightAtTheMuseum\Scripts\verify_patrol_equipment.py').Path
+& "$engine\Build\BatchFiles\Build.bat" NightAtTheMuseumEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE
 if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
 & "$engine\Binaries\Win64\UnrealEditor.exe" $project "-ExecutePythonScript=$test" -unattended -NoSourceControl -nosound -d3d11 -RenderOffscreen -NoSplash -Windowed -ResX=1200 -ResY=720 | Out-Null
 ```
 
-[검사 스크립트](MuseumStage1Demo/Scripts/verify_patrol_equipment.py)는 테스트 맵에 임시 바닥과 벽을 만들고 에디터 플레이에서 입력을 전달한다. 맵은 저장하지 않는다. 실행 후 `MuseumStage1Demo/Saved/Validation/patrol_equipment.json`의 갱신 시각과 `passed`, `error`를 확인한다. 화면 캡처는 `Saved/Review`에 기록한다.
-
-[12월 18일 데모 점검 결과와 재사용 범위](Docs/2026-12-18-client-1.md)
+[검사 스크립트](NightAtTheMuseum/Scripts/verify_patrol_equipment.py)는 테스트 맵에 임시 바닥과 벽을 만들고 에디터 플레이에서 입력을 전달한다. 맵은 저장하지 않는다. 실행 후 `NightAtTheMuseum/Saved/Validation/patrol_equipment.json`의 갱신 시각과 `passed`, `error`를 확인한다. 화면 캡처는 `Saved/Review`에 기록한다.

@@ -14,7 +14,7 @@ class USpotLightComponent;
 class UPointLightComponent;
 
 UCLASS(ClassGroup=(Patrol), meta=(BlueprintSpawnableComponent))
-class MUSEUMSTAGE1DEMO_API UPatrolEquipmentComponent : public UActorComponent
+class NIGHTATTHEMUSEUM_API UPatrolEquipmentComponent : public UActorComponent
 {
     GENERATED_BODY()
 

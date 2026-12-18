@@ -7,6 +7,9 @@ Backups/
 **/Build/PlayableDemo/
 **/Build/StagedBuilds/
 
+# Local project notes.
+/Docs/
+
 # Generated deliveries and review output.
 Review/
 Validation/

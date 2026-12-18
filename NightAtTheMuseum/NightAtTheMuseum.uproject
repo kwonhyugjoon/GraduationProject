@@ -2,10 +2,10 @@
   "FileVersion": 3,
   "EngineAssociation": "5.7",
   "Category": "Graduation Project",
-  "Description": "Night Museum client 1 controls and patrol equipment.",
+  "Description": "Night at the Museum",
   "Modules": [
     {
-      "Name": "MuseumStage1Demo",
+      "Name": "NightAtTheMuseum",
       "Type": "Runtime",
       "LoadingPhase": "Default"
     }
