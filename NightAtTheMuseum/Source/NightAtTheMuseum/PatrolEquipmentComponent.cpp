@@ -8,7 +8,6 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 
@@ -251,7 +250,6 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     if (!PC) return;
     if (bIncapacitated)
     {
-        bSprinting = false;
         UpdateManualReading(DeltaTime);
         UpdateEquipmentView(DeltaTime);
         return;
@@ -264,8 +262,6 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
         if (HandSlot == 2) ToggleManualReading();
         else ToggleFlashlight();
     }
-    bSprinting = PC->IsInputKeyDown(EKeys::LeftShift);
-    Character->GetCharacterMovement()->MaxWalkSpeed = bSprinting ? SprintSpeed : WalkSpeed;
     const float EquipmentDeltaTime = UpdateManualReading(DeltaTime);
     if (ManualReadProgress == 0.f) UpdateEquipmentTransition(EquipmentDeltaTime);
     UpdateEquipmentView(DeltaTime);

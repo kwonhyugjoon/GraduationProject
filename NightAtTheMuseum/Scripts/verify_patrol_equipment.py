@@ -29,6 +29,36 @@ def key(world,pc,name,down):
     unreal.SystemLibrary.execute_console_command(world,'Patrol.TestKey '+name+(' down' if down else ' up'),pc)
     if down:held.add(name)
     else:held.discard(name)
+
+# Keep each response active for multiple ticks, without resetting velocity between steps.
+def movement_checks(world,pc,pawn,move,equipment):
+    player_input=next(i for i in unreal.ObjectIterator(unreal.PatrolPlayerInput) if i.get_outer()==pc)
+    for name,x,y,sprint in [
+        ('response_walk',1,0,False),('response_sprint',1,0,True),('response_slow',1,0,False),
+        ('response_redirect',-1,0,False),('response_stop',0,0,False),('resume_local',0,1,True)]:
+        if name=='response_redirect':
+            key(world,pc,'W',True)
+            key(world,pc,'LeftShift',True)
+        if name=='resume_local':
+            player_input.clear_movement_response()
+        else:
+            player_input.set_movement_response(unreal.PatrolMoveInput(unreal.Vector(x,y,0),sprint))
+        yield True
+        request=player_input.get_editor_property('movement_request')
+        intent=request.world_input
+        applied=pawn.get_last_movement_input_vector()
+        velocity=pawn.get_velocity()
+        cap=520 if sprint else 300
+        result={'name':name,'request':[intent.x,intent.y,request.sprint],
+                'applied':[applied.x,applied.y,equipment.get_editor_property('sprinting')],
+                'velocity':[velocity.x,velocity.y],'max_walk_speed':move.get_editor_property('max_walk_speed')}
+        assert math.hypot(intent.x,intent.y-int('W' in held))<.01 and request.sprint==('LeftShift' in held),result
+        assert math.hypot(applied.x-x,applied.y-y)<.01 and result['applied'][2]==sprint,result
+        assert result['max_walk_speed']==cap and math.hypot(velocity.x-x*cap,velocity.y-y*cap)<5,result
+        state['results'].append(result)
+    for k in list(held):key(world,pc,k,False)
+    move.stop_movement_immediately()
+
 def finish(error=None):
     REPORT.write_text(json.dumps({'passed':error is None,'error':error,'results':state['results'],
         'method':'Editor-only console bridge dispatches PC InputKey events into the actual PIE input pipeline. Screenshots use the player camera; movement samples come from CharacterMovement.'},indent=2),encoding='utf8')
@@ -64,6 +94,15 @@ def tick(delta):
             unreal.SystemLibrary.execute_console_command(world,'t.MaxFPS 60',pc)
             pawn.set_actor_location(unreal.Vector(*walk_start),False,True)
             pc.set_control_rotation(unreal.Rotator(pitch=-6,yaw=90,roll=0))
+            state.update(phase='movement',checks=movement_checks(world,pc,pawn,move,equipment),changed=now)
+            next(state['checks'])
+        if state['phase']=='movement':
+            if now-state['changed']<.75:return
+            if next(state['checks'],False):
+                state['changed']=now
+                return
+            del state['checks']
+            pawn.set_actor_location(unreal.Vector(*walk_start),False,True)
             state.update(phase='setup')
         name=steps[state['index']]
         if state['phase']=='setup':
