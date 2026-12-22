@@ -13,6 +13,32 @@ class UStaticMeshComponent;
 class USpotLightComponent;
 class UPointLightComponent;
 
+UENUM(BlueprintType)
+enum class EPatrolEquipmentAction : uint8
+{
+    SelectSlot,
+    ToggleFlashlight,
+    ToggleManualReading
+};
+
+USTRUCT(BlueprintType)
+struct NIGHTATTHEMUSEUM_API FPatrolEquipmentRequest
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    int64 RequestId = 0;
+
+    // Local equipment IDs match the hand slots until the server assigns item IDs.
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    int32 TargetId = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    EPatrolEquipmentAction Action = EPatrolEquipmentAction::SelectSlot;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolEquipmentRequested, FPatrolEquipmentRequest, Request);
+
 UCLASS(ClassGroup=(Patrol), meta=(BlueprintSpawnableComponent))
 class NIGHTATTHEMUSEUM_API UPatrolEquipmentComponent : public UActorComponent
 {
@@ -59,6 +85,16 @@ public:
     UFUNCTION(BlueprintCallable, Category="Patrol")
     void ToggleFlashlight();
 
+    UFUNCTION(BlueprintPure, Category="Patrol")
+    bool IsEquipmentReady() const;
+
+    // A bound responder must resolve each request. Solo play approves immediately.
+    UPROPERTY(BlueprintAssignable, Category="Patrol")
+    FPatrolEquipmentRequested OnEquipmentRequest;
+
+    UFUNCTION(BlueprintCallable, Category="Patrol")
+    bool ResolveEquipmentRequest(FPatrolEquipmentRequest Request, bool bApproved);
+
 private:
     enum class EEquipmentTransition : uint8
     {
@@ -67,8 +103,11 @@ private:
         Equipping
     };
 
+    void RequestEquipment(int32 TargetId, EPatrolEquipmentAction Action);
+    int64 NextRequestId = 1;
+    int64 PendingSelectionId = 0;
+    TMap<int64, FPatrolEquipmentRequest> PendingRequests;
     void UpdateEquipmentTransition(float DeltaTime);
-    void ToggleManualReading();
     float UpdateManualReading(float DeltaTime);
     void UpdateEquipmentView(float DeltaTime);
     void SwitchDisplayedEquipment();

@@ -114,39 +114,82 @@ void UPatrolEquipmentComponent::SetCarryingBone(bool bCarrying)
 
 void UPatrolEquipmentComponent::SelectHandSlot(int32 Slot)
 {
-    if (Slot < 1 || Slot > 3 || Slot == HandSlot) return;
-    HandSlot = Slot;
-    if (Slot != 2) bManualReading = false;
-    RefreshFlashlight();
+    if (bIncapacitated || Slot < 1 || Slot > 3) return;
+    // A newer selection supersedes the old one, even when returning to the current slot.
+    if (PendingSelectionId)
+    {
+        PendingRequests.Remove(PendingSelectionId);
+        PendingSelectionId = 0;
+    }
+    if (Slot != HandSlot) RequestEquipment(Slot, EPatrolEquipmentAction::SelectSlot);
 }
 
 void UPatrolEquipmentComponent::ToggleFlashlight()
 {
-    if (HandSlot != 1) return;
-    bFlashlightOn = !bFlashlightOn;
-    RefreshFlashlight();
+    if (HandSlot == 1) RequestEquipment(1, EPatrolEquipmentAction::ToggleFlashlight);
+}
+
+bool UPatrolEquipmentComponent::IsEquipmentReady() const
+{
+    return HandSlot == DisplayedHandSlot && TransitionState == EEquipmentTransition::Idle;
+}
+
+void UPatrolEquipmentComponent::RequestEquipment(int32 TargetId, EPatrolEquipmentAction Action)
+{
+    if (bIncapacitated) return;
+    const bool bSelecting = Action == EPatrolEquipmentAction::SelectSlot;
+    if (!bSelecting && (PendingSelectionId || !IsEquipmentReady())) return;
+
+    const FPatrolEquipmentRequest Request{NextRequestId++, TargetId, Action};
+    PendingRequests.Add(Request.RequestId, Request);
+    if (bSelecting) PendingSelectionId = Request.RequestId;
+    if (OnEquipmentRequest.IsBound()) OnEquipmentRequest.Broadcast(Request);
+    else ResolveEquipmentRequest(Request, true);
+}
+
+bool UPatrolEquipmentComponent::ResolveEquipmentRequest(FPatrolEquipmentRequest Request, bool bApproved)
+{
+    const FPatrolEquipmentRequest* Pending = PendingRequests.Find(Request.RequestId);
+    if (!Pending || Pending->TargetId != Request.TargetId || Pending->Action != Request.Action) return false;
+    PendingRequests.Remove(Request.RequestId);
+    if (PendingSelectionId == Request.RequestId) PendingSelectionId = 0;
+    if (!bApproved) return true;
+
+    switch (Request.Action)
+    {
+    case EPatrolEquipmentAction::SelectSlot:
+        // Outstanding clicks belong to the previous item, even if it is re-equipped later.
+        PendingRequests.Reset();
+        HandSlot = Request.TargetId;
+        if (HandSlot != 2) bManualReading = false;
+        RefreshFlashlight();
+        break;
+    case EPatrolEquipmentAction::ToggleFlashlight:
+        bFlashlightOn = !bFlashlightOn;
+        RefreshFlashlight();
+        break;
+    case EPatrolEquipmentAction::ToggleManualReading:
+        bManualReading = !bManualReading;
+        break;
+    }
+    return true;
 }
 
 void UPatrolEquipmentComponent::SetIncapacitated(bool bValue)
 {
     bIncapacitated = bValue;
-    if (bValue) bManualReading = false;
-}
-
-void UPatrolEquipmentComponent::ToggleManualReading()
-{
-    if (HandSlot == 2 && DisplayedHandSlot == 2 && TransitionState == EEquipmentTransition::Idle
-        && NotebookView && NotebookView->GetStaticMesh())
+    if (bValue)
     {
-        bManualReading = !bManualReading;
+        bManualReading = false;
+        PendingRequests.Reset();
+        PendingSelectionId = 0;
     }
 }
 
 bool UPatrolEquipmentComponent::IsManualReadingReady() const
 {
     // Wall clearance can hide the physical prop without closing the reading panel.
-    return HandSlot == 2 && DisplayedHandSlot == 2 && bManualReading && ManualReadProgress >= 1.f
-        && TransitionState == EEquipmentTransition::Idle;
+    return HandSlot == 2 && IsEquipmentReady() && bManualReading && ManualReadProgress >= 1.f;
 }
 
 float UPatrolEquipmentComponent::UpdateManualReading(float DeltaTime)
@@ -198,7 +241,11 @@ void UPatrolEquipmentComponent::UpdateEquipmentTransition(float DeltaTime)
     if (TransitionState == EEquipmentTransition::Equipping)
     {
         LowerProgress = FMath::Max(0.f, LowerProgress - DeltaTime / EquipDuration);
-        if (LowerProgress == 0.f) TransitionState = EEquipmentTransition::Idle;
+        if (LowerProgress == 0.f)
+        {
+            TransitionState = EEquipmentTransition::Idle;
+            if (HandSlot == 1) RefreshFlashlight();
+        }
     }
 }
 
@@ -239,7 +286,7 @@ void UPatrolEquipmentComponent::RefreshFlashlight()
 
 bool UPatrolEquipmentComponent::WantsFlashlightBeam() const
 {
-    return HandSlot == 1 && DisplayedHandSlot == 1 && bFlashlightOn;
+    return HandSlot == 1 && IsEquipmentReady() && bFlashlightOn;
 }
 
 void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -259,8 +306,9 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     if (PC->WasInputKeyJustPressed(EKeys::Three)) SelectHandSlot(3);
     if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
     {
-        if (HandSlot == 2) ToggleManualReading();
-        else ToggleFlashlight();
+        if (HandSlot == 1) ToggleFlashlight();
+        else if (HandSlot == 2 && NotebookView && NotebookView->GetStaticMesh())
+            RequestEquipment(2, EPatrolEquipmentAction::ToggleManualReading);
     }
     const float EquipmentDeltaTime = UpdateManualReading(DeltaTime);
     if (ManualReadProgress == 0.f) UpdateEquipmentTransition(EquipmentDeltaTime);

@@ -59,6 +59,80 @@ def movement_checks(world,pc,pawn,move,equipment):
     for k in list(held):key(world,pc,k,False)
     move.stop_movement_immediately()
 
+# Bind a delayed responder instead of the usual immediate solo approval.
+def equipment_checks(world,pc,gear,beam,book):
+    action=unreal.PatrolEquipmentAction
+    events=[]
+    def receive(request):
+        events.append(request.copy())
+    def press(button,target,kind,hold=.07):
+        count=len(events)
+        key(world,pc,button,True)
+        yield hold
+        key(world,pc,button,False)
+        yield .05
+        assert len(events)==count+1,(button,count,len(events))
+        request=events[-1]
+        assert (request.target_id,request.action)==(target,kind),request
+        assert all(r.request_id!=request.request_id for r in events[:-1]),request
+        return request
+    def check(name,slot,on,lit):
+        result=dict(name=name,requests=len(events),slot=gear.get_editor_property('hand_slot'),
+                    switch=gear.get_editor_property('flashlight_on'),beam=beam.is_visible())
+        assert (result['slot'],result['switch'],result['beam'])==(slot,on,lit),result
+        state['results'].append(result)
+
+    listener=gear.get_editor_property('on_equipment_request')
+    resolve=gear.resolve_equipment_request
+    click='LeftMouseButton'
+    listener.add_callable(receive)
+    try:
+        first=yield from press(click,1,action.TOGGLE_FLASHLIGHT,.65)
+        check('held_pending',1,True,True)
+        assert resolve(first,False) and not resolve(first,True)
+        check('reject_then_late_approval',1,True,True)
+        for n in range(4):
+            req=yield from press(click,1,action.TOGGLE_FLASHLIGHT)
+            assert resolve(req,True) and not resolve(req,True)
+            yield .05
+            check('rapid_click_'+str(n+1),1,bool(n%2),bool(n%2))
+
+        rejected=yield from press('Two',2,action.SELECT_SLOT)
+        assert resolve(rejected,False)
+        check('reject_slot',1,True,True)
+        late=yield from press(click,1,action.TOGGLE_FLASHLIGHT)
+        select=yield from press('Two',2,action.SELECT_SLOT)
+        assert resolve(select,True) and not resolve(select,True)
+        yield .45
+        assert book.is_visible() and gear.is_equipment_ready()
+        check('equip_book',2,True,False)
+        pitch=book.get_world_rotation().pitch
+        read=yield from press(click,2,action.TOGGLE_MANUAL_READING)
+        assert resolve(read,True) and not resolve(read,True)
+        yield .35
+        assert abs(book.get_world_rotation().pitch-pitch)>4
+        check('read_once',2,True,False)
+        close=yield from press(click,2,action.TOGGLE_MANUAL_READING)
+        assert resolve(close,True)
+        yield .35
+        assert abs(book.get_world_rotation().pitch-pitch)<1
+        check('close_book',2,True,False)
+
+        old=yield from press('Three',3,action.SELECT_SLOT)
+        select=yield from press('One',1,action.SELECT_SLOT)
+        assert not resolve(old,True) and resolve(select,True)
+        count=len(events)
+        key(world,pc,click,True)
+        while not gear.is_equipment_ready():
+            assert not beam.is_visible()
+            yield 0
+        key(world,pc,click,False)
+        yield .08
+        assert len(events)==count and not resolve(late,True)
+        check('ignore_switch_click_and_stale_response',1,True,True)
+    finally:
+        listener.remove_callable(receive)
+
 def finish(error=None):
     REPORT.write_text(json.dumps({'passed':error is None,'error':error,'results':state['results'],
         'method':'Editor-only console bridge dispatches PC InputKey events into the actual PIE input pipeline. Screenshots use the player camera; movement samples come from CharacterMovement.'},indent=2),encoding='utf8')
@@ -101,8 +175,15 @@ def tick(delta):
             if next(state['checks'],False):
                 state['changed']=now
                 return
-            del state['checks']
             pawn.set_actor_location(unreal.Vector(*walk_start),False,True)
+            state.update(phase='equipment',checks=equipment_checks(world,pc,equipment,beam,book),due=now)
+        if state['phase']=='equipment':
+            if now<state['due']:return
+            delay=next(state['checks'],None)
+            if delay is not None:
+                state['due']=now+delay
+                return
+            del state['checks']
             state.update(phase='setup')
         name=steps[state['index']]
         if state['phase']=='setup':
