@@ -36,6 +36,10 @@ public:
     UFUNCTION(BlueprintCallable, Category="Patrol")
     void ClearMovementResponse();
 
+    // A local candidate only. The server decides whether ownership can change.
+    UFUNCTION(BlueprintPure, Category="Patrol")
+    AActor* FindGrabTarget() const;
+
 private:
     TWeakObjectPtr<APawn> ResponsePawn;
     FPatrolMoveInput MovementResponse;

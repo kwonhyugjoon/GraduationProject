@@ -1,5 +1,6 @@
 #include "PatrolPlayerInput.h"
 #include "PatrolEquipmentComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -45,4 +46,26 @@ void UPatrolPlayerInput::SetMovementResponse(FPatrolMoveInput Response)
 void UPatrolPlayerInput::ClearMovementResponse()
 {
     ResponsePawn.Reset();
+}
+
+AActor* UPatrolPlayerInput::FindGrabTarget() const
+{
+    const APlayerController* PC = GetOuterAPlayerController();
+    const ACharacter* Character = PC ? PC->GetCharacter() : nullptr;
+    if (!Character) return nullptr;
+
+    constexpr double Reach = 235.0; // cm, measured between actor origins
+    const FVector Center = Character->GetActorLocation();
+    FVector Eye;
+    FRotator View;
+    PC->GetPlayerViewPoint(Eye, View);
+
+    // Include the camera offset in the trace, but never in the reach limit.
+    const FVector End = Eye + View.Vector() * (Reach + FVector::Distance(Eye, Center));
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PatrolGrab), false, Character);
+    FHitResult Hit;
+    if (!Character->GetWorld()->LineTraceSingleByChannel(Hit, Eye, End, ECC_Visibility, Query)) return nullptr;
+    AActor* Target = Hit.GetActor();
+    if (!Target || !Target->ActorHasTag(TEXT("Patrol.Grabbable"))) return nullptr;
+    return FVector::DistSquared(Center, Target->GetActorLocation()) <= FMath::Square(Reach) ? Target : nullptr;
 }
