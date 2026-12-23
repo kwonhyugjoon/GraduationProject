@@ -39,6 +39,35 @@ struct NIGHTATTHEMUSEUM_API FPatrolEquipmentRequest
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolEquipmentRequested, FPatrolEquipmentRequest, Request);
 
+UENUM(BlueprintType)
+enum class EPatrolInteractionAction : uint8
+{
+    Grab,
+    Use,
+    Drop
+};
+
+USTRUCT(BlueprintType)
+struct NIGHTATTHEMUSEUM_API FPatrolInteractionRequest
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    int64 RequestId = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    int32 PlayerId = INDEX_NONE;
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    FName TargetId;
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    EPatrolInteractionAction Action = EPatrolInteractionAction::Grab;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolInteractionRequested, FPatrolInteractionRequest, Request);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolItemUsed, AActor*, Item);
+
 UCLASS(ClassGroup=(Patrol), meta=(BlueprintSpawnableComponent))
 class NIGHTATTHEMUSEUM_API UPatrolEquipmentComponent : public UActorComponent
 {
@@ -95,6 +124,20 @@ public:
     UFUNCTION(BlueprintCallable, Category="Patrol")
     bool ResolveEquipmentRequest(FPatrolEquipmentRequest Request, bool bApproved);
 
+    // Local view of the confirmed holder. Only a response can change this.
+    UPROPERTY(BlueprintReadOnly, Transient, Category="Patrol")
+    TObjectPtr<AActor> HeldItem;
+
+    UPROPERTY(BlueprintAssignable, Category="Patrol")
+    FPatrolInteractionRequested OnInteractionRequest;
+
+    UPROPERTY(BlueprintAssignable, Category="Patrol")
+    FPatrolItemUsed OnItemUsed;
+
+    // DropLocation is the responder's world-space position for an approved drop.
+    UFUNCTION(BlueprintCallable, Category="Patrol")
+    bool ResolveInteractionRequest(FPatrolInteractionRequest Request, bool bApproved, FVector DropLocation);
+
 private:
     enum class EEquipmentTransition : uint8
     {
@@ -107,6 +150,9 @@ private:
     int64 NextRequestId = 1;
     int64 PendingSelectionId = 0;
     TMap<int64, FPatrolEquipmentRequest> PendingRequests;
+    void RequestInteraction(EPatrolInteractionAction Action);
+    FPatrolInteractionRequest PendingInteraction;
+    TWeakObjectPtr<AActor> PendingTarget;
     void UpdateEquipmentTransition(float DeltaTime);
     float UpdateManualReading(float DeltaTime);
     void UpdateEquipmentView(float DeltaTime);

@@ -33,6 +33,8 @@ def block(name, x, y, z, w, d, h, *tags):
     a.set_editor_property('tags', [name,*tags])
     a.set_actor_scale3d(u.Vector(w/100,d/100,h/100))
     mesh = a.get_component_by_class(u.StaticMeshComponent)
+    if 'Patrol.Grabbable' in tags:
+        mesh.set_mobility(u.ComponentMobility.MOVABLE)
     assert mesh.set_static_mesh(cube)
     mesh.set_collision_profile_name('BlockAll')
 
@@ -66,18 +68,118 @@ for y in (-1970,1580):
 block('Exhibit',380,330,24,510,450,48)
 for name,(x,y),width,(nx,ny),(tx,ty,tz),side in rooms:
     block('Entry_'+name,x,y,284,38 if nx else width,width if nx else 38,72)
-    block(name,tx,ty,tz,24,24,24,'Patrol.Grabbable')
+    block(name,tx,ty,tz,24,24,24,'Patrol.Grabbable','Patrol.Id.'+name)
     block('Screen_'+name,tx,ty+95,120,104,16,240)
 
 def check(name, ok, **values):
     results.append(dict(name=name, passed=bool(ok), **values))
     assert ok, results[-1]
 
+def interaction_checks(gear,player_id,item,name,case,expected,key):
+    action = u.PatrolInteractionAction
+    requests,uses = [],[]
+    listener = gear.get_editor_property('on_interaction_request')
+    used = gear.get_editor_property('on_item_used')
+    resolve = gear.resolve_interaction_request
+    origin = item.get_actor_location()
+    def receive(req):
+        requests.append(req.copy())
+    def on_use(actor):
+        uses.append(actor)
+    def verify(held):
+        assert gear.get_editor_property('held_item') == (item if held else None)
+        assert item.get_editor_property('hidden') == held
+        assert item.get_actor_enable_collision() != held
+    def press(button,kind=None,hold=.07):
+        count = len(requests)
+        key(button,True)
+        yield hold
+        key(button,False)
+        yield .05
+        assert len(requests)==count+int(kind is not None),(name,case,button,count,len(requests))
+        if kind is not None:
+            req = requests[-1]
+            assert req.action==kind and req.player_id==player_id
+            assert str(req.target_id)=='Patrol.Id.'+name
+            assert all(old.request_id<req.request_id for old in requests[:-1])
+            return req
+
+    listener.add_callable(receive)
+    used.add_callable(on_use)
+    try:
+        verify(False)
+        grab = yield from press('E',action.GRAB if expected else None)
+        verify(False)
+        if expected:
+            # A rejection must release the pending request without transferring the item.
+            assert resolve(grab,False,origin)
+            verify(False)
+            retry = yield from press('E',action.GRAB,.2)
+            assert not resolve(grab,True,origin)
+            yield from press('E')
+            verify(False)
+            assert resolve(retry,True,origin) and not resolve(retry,True,origin)
+            verify(True)
+            yield from press('E')
+            if case=='retry':
+                # The item stays held while the normal slots keep their left-click actions.
+                assert gear.get_editor_property('hand_slot')==1
+                light = gear.get_editor_property('flashlight_on')
+                yield from press('LeftMouseButton')
+                assert gear.get_editor_property('flashlight_on')!=light
+                yield from press('LeftMouseButton')
+                yield from press('Two',hold=.45)
+                yield from press('LeftMouseButton',hold=.35)
+                yield from press('Q')
+                yield from press('LeftMouseButton',hold=.3)
+                # Press during the actual transition, not after a timed key release.
+                count = len(requests)
+                key('Three',True)
+                for _ in range(4):
+                    yield 0
+                    if gear.get_editor_property('hand_slot')==3:
+                        break
+                assert gear.get_editor_property('hand_slot')==3 and not gear.is_equipment_ready()
+                key('Three',False)
+                key('LeftMouseButton',True)
+                yield .2
+                key('LeftMouseButton',False)
+                yield .07
+                assert len(requests)==count
+                verify(True)
+                assert gear.get_editor_property('hand_slot')==3 and gear.is_equipment_ready()
+                use = yield from press('LeftMouseButton',action.USE)
+                assert resolve(use,False,origin) and not uses
+                use = yield from press('LeftMouseButton',action.USE,.3)
+                assert not uses and resolve(use,True,origin)
+                assert not resolve(use,True,origin) and uses==[item]
+                verify(True)
+                late = yield from press('LeftMouseButton',action.USE)
+                yield from press('One',hold=.35)
+                assert not resolve(late,True,origin) and uses==[item]
+            drop = yield from press('Q',action.DROP)
+            assert resolve(drop,False,origin)
+            verify(True)
+            retry = yield from press('Q',action.DROP)
+            verify(True)
+            destination = origin+u.Vector(0,5 if case=='retry' else 0,0)
+            assert resolve(retry,True,destination) and not resolve(retry,True,origin)
+            assert (item.get_actor_location()-destination).length()<.01
+            verify(False)
+        check(name+'_'+case+'_requests',len(uses)==int(case=='retry'),player=player_id,
+              target_id='Patrol.Id.'+name,requests=[r.request_id for r in requests],
+              actions=[str(r.action) for r in requests],uses=len(uses))
+    finally:
+        listener.remove_callable(receive)
+        used.remove_callable(on_use)
+
 def run(world, pc, pawn):
     move = pawn.get_component_by_class(u.CharacterMovementComponent)
     radius = pawn.get_component_by_class(u.CapsuleComponent).get_scaled_capsule_radius()
     camera = u.GameplayStatics.get_player_camera_manager(world,0)
     player_input = next(i for i in u.ObjectIterator(u.PatrolPlayerInput) if i.get_outer()==pc)
+    gear = pawn.get_component_by_class(u.PatrolEquipmentComponent)
+    player_id = pc.get_editor_property('player_state').get_editor_property('player_id')
     def key(k,down):
         u.SystemLibrary.execute_console_command(world,'Patrol.TestKey '+k+(' down' if down else ' up'),pc)
     def place(x,y):
@@ -163,6 +265,7 @@ def run(world, pc, pawn):
                   position=pos(),target=[tx,ty,tz],distance=round(distance,4),expected=expected,candidate=actual,
                   demo_distance=round(demo.length(),3),demo_allowed=demo.length()<=235 and dot>=.90 and hit is None,
                   blocked=hit is not None,aim_dot=round(alignment,5))
+            yield from interaction_checks(gear,player_id,item,name,case,expected,key)
 
 u.EditorPythonScripting.set_keep_python_script_alive(True)
 start = time.monotonic()

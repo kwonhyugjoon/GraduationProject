@@ -1,4 +1,5 @@
 #include "PatrolEquipmentComponent.h"
+#include "PatrolPlayerInput.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -9,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "InputCoreTypes.h"
 
 namespace
@@ -160,6 +162,7 @@ bool UPatrolEquipmentComponent::ResolveEquipmentRequest(FPatrolEquipmentRequest 
     case EPatrolEquipmentAction::SelectSlot:
         // Outstanding clicks belong to the previous item, even if it is re-equipped later.
         PendingRequests.Reset();
+        if (PendingInteraction.Action == EPatrolInteractionAction::Use) PendingTarget.Reset();
         HandSlot = Request.TargetId;
         if (HandSlot != 2) bManualReading = false;
         RefreshFlashlight();
@@ -175,6 +178,67 @@ bool UPatrolEquipmentComponent::ResolveEquipmentRequest(FPatrolEquipmentRequest 
     return true;
 }
 
+void UPatrolEquipmentComponent::RequestInteraction(EPatrolInteractionAction Action)
+{
+    if (!OnInteractionRequest.IsBound() || PendingTarget.IsValid() || IsManualInUse()) return;
+    const APlayerState* Player = Character->GetPlayerState();
+    if (!Player) return;
+
+    AActor* Target = HeldItem;
+    if (Action == EPatrolInteractionAction::Grab)
+    {
+        if (IsValid(Target)) return;
+        const auto* PC = Cast<APlayerController>(Character->GetController());
+        const auto* Input = PC ? Cast<UPatrolPlayerInput>(PC->PlayerInput) : nullptr;
+        Target = Input ? Input->FindGrabTarget() : nullptr;
+    }
+    if (!IsValid(Target)) return;
+    if (Action == EPatrolInteractionAction::Use && (PendingSelectionId || !IsEquipmentReady())) return;
+
+    // The temporary map assigns each item a stable tag instead of a PIE-generated name.
+    const FName* Id = Target->Tags.FindByPredicate([](FName Tag)
+    {
+        return Tag.ToString().StartsWith(TEXT("Patrol.Id."));
+    });
+    if (!Id) return;
+
+    PendingTarget = Target;
+    PendingInteraction = {NextRequestId++, Player->GetPlayerId(), *Id, Action};
+    OnInteractionRequest.Broadcast(PendingInteraction);
+}
+
+bool UPatrolEquipmentComponent::ResolveInteractionRequest(FPatrolInteractionRequest Request, bool bApproved,
+    FVector DropLocation)
+{
+    AActor* Target = PendingTarget.Get();
+    if (!Target || Request.RequestId != PendingInteraction.RequestId || Request.PlayerId != PendingInteraction.PlayerId
+        || Request.TargetId != PendingInteraction.TargetId || Request.Action != PendingInteraction.Action) return false;
+
+    PendingTarget.Reset();
+    const APlayerState* Player = Character->GetPlayerState();
+    if (!Player || Player->GetPlayerId() != Request.PlayerId) return false;
+    if (!bApproved) return true;
+
+    switch (Request.Action)
+    {
+    case EPatrolInteractionAction::Grab:
+        HeldItem = Target;
+        Target->SetActorEnableCollision(false);
+        Target->SetActorHiddenInGame(true);
+        break;
+    case EPatrolInteractionAction::Use:
+        OnItemUsed.Broadcast(Target);
+        break;
+    case EPatrolInteractionAction::Drop:
+        if (!Target->SetActorLocation(DropLocation)) return false;
+        Target->SetActorHiddenInGame(false);
+        Target->SetActorEnableCollision(true);
+        HeldItem = nullptr;
+        break;
+    }
+    return true;
+}
+
 void UPatrolEquipmentComponent::SetIncapacitated(bool bValue)
 {
     bIncapacitated = bValue;
@@ -182,6 +246,7 @@ void UPatrolEquipmentComponent::SetIncapacitated(bool bValue)
     {
         bManualReading = false;
         PendingRequests.Reset();
+        PendingTarget.Reset();
         PendingSelectionId = 0;
     }
 }
@@ -304,11 +369,14 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     if (PC->WasInputKeyJustPressed(EKeys::One)) SelectHandSlot(1);
     if (PC->WasInputKeyJustPressed(EKeys::Two)) SelectHandSlot(2);
     if (PC->WasInputKeyJustPressed(EKeys::Three)) SelectHandSlot(3);
+    if (PC->WasInputKeyJustPressed(EKeys::E)) RequestInteraction(EPatrolInteractionAction::Grab);
+    else if (PC->WasInputKeyJustPressed(EKeys::Q)) RequestInteraction(EPatrolInteractionAction::Drop);
     if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
     {
         if (HandSlot == 1) ToggleFlashlight();
         else if (HandSlot == 2 && NotebookView && NotebookView->GetStaticMesh())
             RequestEquipment(2, EPatrolEquipmentAction::ToggleManualReading);
+        else if (HandSlot == 3) RequestInteraction(EPatrolInteractionAction::Use);
     }
     const float EquipmentDeltaTime = UpdateManualReading(DeltaTime);
     if (ManualReadProgress == 0.f) UpdateEquipmentTransition(EquipmentDeltaTime);
