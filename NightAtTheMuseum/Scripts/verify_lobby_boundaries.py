@@ -11,6 +11,7 @@ assert level.load_level('/Engine/Maps/Templates/Template_Default')
 floor = 2000  # Keep local lobby coordinates clear of the engine template.
 cube = u.load_asset('/Engine/BasicShapes/Cube.Cube')
 fixtures = []
+boxes = []
 walls = []
 results = []
 # Main doors and pickup markers from the presentation demo's grand_museum_layout.
@@ -27,6 +28,7 @@ route = [(-280,-3500),(-280,-2650),(-280,925),(-2070,925),(-2070,430),
          (2500,-1200),(-2410,-1170),(-2410,-1320)]
 
 def block(name, x, y, z, w, d, h, *tags):
+    boxes.append([name,x,y,z,w,d,h])
     a = actors.spawn_actor_from_class(u.StaticMeshActor, u.Vector(x,y,z+floor))
     fixtures.append(a)
     a.set_actor_label(name)
@@ -175,7 +177,9 @@ def interaction_checks(gear,player_id,item,name,case,expected,key):
 
 def run(world, pc, pawn):
     move = pawn.get_component_by_class(u.CharacterMovementComponent)
-    radius = pawn.get_component_by_class(u.CapsuleComponent).get_scaled_capsule_radius()
+    capsule = pawn.get_component_by_class(u.CapsuleComponent)
+    radius = capsule.get_scaled_capsule_radius()
+    half_height = capsule.get_scaled_capsule_half_height()
     camera = u.GameplayStatics.get_player_camera_manager(world,0)
     player_input = next(i for i in u.ObjectIterator(u.PatrolPlayerInput) if i.get_outer()==pc)
     gear = pawn.get_component_by_class(u.PatrolEquipmentComponent)
@@ -187,7 +191,8 @@ def run(world, pc, pawn):
         pawn.set_actor_location(u.Vector(x,y,floor+92.15),False,True)
     def pos():
         p = pawn.get_actor_location()
-        return [round(p.x,3),round(p.y,3),round(p.z-floor,4)]
+        # Rounding the replay position can put an inclusive 235 cm sample out of reach.
+        return [p.x,p.y,p.z-floor]
 
     # Walk a continuous route on the same pawn. Only the isolated wall tests teleport.
     u.SystemLibrary.execute_console_command(world,'t.MaxFPS 60',pc)
@@ -222,7 +227,7 @@ def run(world, pc, pawn):
         clearance = (x-p.x)*nx+(y-p.y)*ny-19
         speed = pawn.get_velocity().length()
         check(name+'_wall',abs(clearance-radius)<1 and speed<1,
-              position=pos(),gap=round(clearance,3),radius=radius,speed=round(speed,3))
+              position=pos(),gap=round(clearance,3),radius=radius,half_height=half_height,speed=round(speed,3))
         key('W',False)
         yield .1
 
@@ -262,7 +267,8 @@ def run(world, pc, pawn):
             actual = candidate.get_actor_label() if candidate else None
             aligned = alignment<.9 if case=='look_away' else alignment>.999
             check(name+'_'+case,aligned and abs(distance-d)<.005 and actual==expected and (hit is not None)==(case=='screen'),
-                  position=pos(),target=[tx,ty,tz],distance=round(distance,4),expected=expected,candidate=actual,
+                  position=pos(),target=[tx,ty,tz],distance=distance,expected=expected,candidate=actual,
+                  eye=[eye.x,eye.y,eye.z-floor],forward=[facing.x,facing.y,facing.z],
                   demo_distance=round(demo.length(),3),demo_allowed=demo.length()<=235 and dot>=.90 and hit is None,
                   blocked=hit is not None,aim_dot=round(alignment,5))
             yield from interaction_checks(gear,player_id,item,name,case,expected,key)
@@ -303,7 +309,8 @@ def tick(delta):
         pass
     except Exception:
         error = traceback.format_exc()
-    report.write_text(json.dumps(dict(passed=not error,error=error,results=results,rooms=rooms,route=route,walls=walls),
+    report.write_text(json.dumps(dict(passed=not error,error=error,results=results,rooms=rooms,route=route,
+                                      floor_z=floor,boxes=boxes,walls=walls),
                                  indent=2),encoding='utf8')
     done = True
     due = now+3
