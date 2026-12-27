@@ -1,6 +1,9 @@
 #include "PatrolPlayerInput.h"
 #include "PatrolEquipmentComponent.h"
+#include "PatrolSessionSubsystem.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "InputKeyEventArgs.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -16,6 +19,34 @@ void ApplyMovement(ACharacter& Character, UPatrolEquipmentComponent& Gear, const
 }
 }
 
+UPatrolSessionSubsystem* UPatrolPlayerInput::GetPatrolSession() const
+{
+    const auto* PC = GetOuterAPlayerController();
+    return PC ? ULocalPlayer::GetSubsystem<UPatrolSessionSubsystem>(PC->GetLocalPlayer()) : nullptr;
+}
+
+bool UPatrolPlayerInput::AllowsGameplay() const
+{
+    const auto* Session = GetPatrolSession();
+    return !Session || Session->AllowsGameplay();
+}
+
+bool UPatrolPlayerInput::InputKey(const FInputKeyEventArgs& Params)
+{
+    // Drop gameplay presses before Enhanced Input can queue a jump or a held movement key.
+    // Lobby widgets and the appearance picker still receive their own input.
+    const FKey& Key = Params.Key;
+    if (Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D ||
+        Key == EKeys::LeftShift || Key == EKeys::SpaceBar || Key == EKeys::E || Key == EKeys::Q ||
+        Key == EKeys::One || Key == EKeys::Two || Key == EKeys::Three || Key == EKeys::LeftMouseButton ||
+        Key == EKeys::MouseX || Key == EKeys::MouseY || Key == EKeys::Mouse2D || Key.IsGamepadKey())
+    {
+        if (Params.Event != IE_Released && !AllowsGameplay()) return true;
+        if (Params.Event == IE_Repeat && !IsPressed(Key)) return true;
+    }
+    return Super::InputKey(Params);
+}
+
 void UPatrolPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputComponentStack,
     float DeltaTime, bool bGamePaused)
 {
@@ -28,6 +59,12 @@ void UPatrolPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& Input
     if (bGamePaused || !Character || !Character->IsLocallyControlled()) return;
     auto* Gear = Character->FindComponentByClass<UPatrolEquipmentComponent>();
     if (!Gear) return;
+    if (!AllowsGameplay())
+    {
+        Character->ConsumeMovementInputVector();
+        ApplyMovement(*Character, *Gear, {});
+        return;
+    }
 
     // IA_Move has already accumulated the camera-relative axes. Replace that input
     // before CharacterMovement ticks so a response never stacks with held keys.
@@ -36,8 +73,10 @@ void UPatrolPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& Input
     ApplyMovement(*Character, *Gear, ResponsePawn.IsValid() ? MovementResponse : MovementRequest);
 }
 
-void UPatrolPlayerInput::SetMovementResponse(FPatrolMoveInput Response)
+void UPatrolPlayerInput::SetMovementResponse(FPatrolMoveInput Response, int64 ConnectionId)
 {
+    const auto* Session = GetPatrolSession();
+    if (Session && (!Session->AllowsGameplay() || Session->ConnectionId != ConnectionId)) return;
     APlayerController* PC = GetOuterAPlayerController();
     ResponsePawn = PC ? PC->GetCharacter() : nullptr;
     MovementResponse = Response;
@@ -50,6 +89,7 @@ void UPatrolPlayerInput::ClearMovementResponse()
 
 AActor* UPatrolPlayerInput::FindGrabTarget() const
 {
+    if (!AllowsGameplay()) return nullptr;
     const APlayerController* PC = GetOuterAPlayerController();
     const ACharacter* Character = PC ? PC->GetCharacter() : nullptr;
     if (!Character) return nullptr;

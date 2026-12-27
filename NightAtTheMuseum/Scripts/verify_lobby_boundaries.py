@@ -3,7 +3,8 @@ import json, math, time, traceback
 from pathlib import Path
 import unreal as u
 
-report = Path(u.Paths.project_dir()) / 'Saved/Validation/lobby_boundaries.json'
+session_test = '-PatrolSessionTest' in u.SystemLibrary.get_command_line().split()
+report = Path(u.Paths.project_dir()) / 'Saved/Validation' / ('patrol_session.json' if session_test else 'lobby_boundaries.json')
 report.parent.mkdir(parents=True, exist_ok=True)
 level = u.get_editor_subsystem(u.LevelEditorSubsystem)
 actors = u.get_editor_subsystem(u.EditorActorSubsystem)
@@ -196,6 +197,16 @@ def run(world, pc, pawn):
 
     # Walk a continuous route on the same pawn. Only the isolated wall tests teleport.
     u.SystemLibrary.execute_console_command(world,'t.MaxFPS 60',pc)
+    if session_test:
+        import sys
+        sys.path.insert(0,str(Path(u.Paths.project_dir())/'Scripts'))
+        from verify_patrol_session import session_checks
+        place(-500,-3650)
+        pc.set_control_rotation(u.Rotator(yaw=180,pitch=-20))
+        yield .6
+        item, = u.GameplayStatics.get_all_actors_with_tag(world,'Security')
+        yield from session_checks(pawn,player_input,gear,item,key,check)
+        return
     place(*route[0])
     yield .55
     assert move.is_moving_on_ground()

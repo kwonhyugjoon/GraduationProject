@@ -5,6 +5,7 @@
 #include "PatrolEquipmentComponent.generated.h"
 
 class ACharacter;
+class UPatrolSessionSubsystem;
 class UCameraComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
@@ -35,6 +36,9 @@ struct NIGHTATTHEMUSEUM_API FPatrolEquipmentRequest
 
     UPROPERTY(BlueprintReadOnly, Category="Patrol")
     EPatrolEquipmentAction Action = EPatrolEquipmentAction::SelectSlot;
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    int64 ConnectionId = 0;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolEquipmentRequested, FPatrolEquipmentRequest, Request);
@@ -63,6 +67,9 @@ struct NIGHTATTHEMUSEUM_API FPatrolInteractionRequest
 
     UPROPERTY(BlueprintReadOnly, Category="Patrol")
     EPatrolInteractionAction Action = EPatrolInteractionAction::Grab;
+
+    UPROPERTY(BlueprintReadOnly, Category="Patrol")
+    int64 ConnectionId = 0;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolInteractionRequested, FPatrolInteractionRequest, Request);
@@ -86,6 +93,7 @@ public:
     bool HasSmallBone() const { return bCarryingBone; }
     void SetCarryingBone(bool bCarrying);
     void SetIncapacitated(bool bValue);
+    void CancelPendingInput(bool bClearHeldItem);
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Patrol")
     TObjectPtr<UStaticMesh> FlashlightViewMesh;
@@ -146,6 +154,8 @@ private:
         Equipping
     };
 
+    const UPatrolSessionSubsystem* GetSession() const;
+    int32 GetInteractionPlayerId() const;
     void RequestEquipment(int32 TargetId, EPatrolEquipmentAction Action);
     int64 NextRequestId = 1;
     int64 PendingSelectionId = 0;

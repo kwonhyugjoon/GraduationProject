@@ -1,5 +1,6 @@
 #include "PatrolEquipmentComponent.h"
 #include "PatrolPlayerInput.h"
+#include "PatrolSessionSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -114,6 +115,39 @@ void UPatrolEquipmentComponent::SetCarryingBone(bool bCarrying)
     if (DisplayedHandSlot == 3) SwitchDisplayedEquipment();
 }
 
+const UPatrolSessionSubsystem* UPatrolEquipmentComponent::GetSession() const
+{
+    const auto* PC = Character ? Cast<APlayerController>(Character->GetController()) : nullptr;
+    const auto* Input = PC ? Cast<UPatrolPlayerInput>(PC->PlayerInput) : nullptr;
+    return Input ? Input->GetPatrolSession() : nullptr;
+}
+
+int32 UPatrolEquipmentComponent::GetInteractionPlayerId() const
+{
+    const auto* Session = GetSession();
+    if (Session && Session->State != EPatrolSessionState::Standalone) return Session->PlayerId;
+    const APlayerState* Player = Character->GetPlayerState();
+    return Player ? Player->GetPlayerId() : INDEX_NONE;
+}
+
+void UPatrolEquipmentComponent::CancelPendingInput(bool bClearHeldItem)
+{
+    bSprinting = false;
+    bManualReading = false;
+    PendingRequests.Reset();
+    PendingTarget.Reset();
+    PendingSelectionId = 0;
+    if (bClearHeldItem)
+    {
+        if (IsValid(HeldItem))
+        {
+            HeldItem->SetActorHiddenInGame(false);
+            HeldItem->SetActorEnableCollision(true);
+        }
+        HeldItem = nullptr;
+    }
+}
+
 void UPatrolEquipmentComponent::SelectHandSlot(int32 Slot)
 {
     if (bIncapacitated || Slot < 1 || Slot > 3) return;
@@ -138,11 +172,12 @@ bool UPatrolEquipmentComponent::IsEquipmentReady() const
 
 void UPatrolEquipmentComponent::RequestEquipment(int32 TargetId, EPatrolEquipmentAction Action)
 {
-    if (bIncapacitated) return;
+    const auto* Session = GetSession();
+    if (bIncapacitated || (Session && !Session->AllowsGameplay())) return;
     const bool bSelecting = Action == EPatrolEquipmentAction::SelectSlot;
     if (!bSelecting && (PendingSelectionId || !IsEquipmentReady())) return;
 
-    const FPatrolEquipmentRequest Request{NextRequestId++, TargetId, Action};
+    const FPatrolEquipmentRequest Request{NextRequestId++, TargetId, Action, Session ? Session->ConnectionId : 0};
     PendingRequests.Add(Request.RequestId, Request);
     if (bSelecting) PendingSelectionId = Request.RequestId;
     if (OnEquipmentRequest.IsBound()) OnEquipmentRequest.Broadcast(Request);
@@ -152,7 +187,8 @@ void UPatrolEquipmentComponent::RequestEquipment(int32 TargetId, EPatrolEquipmen
 bool UPatrolEquipmentComponent::ResolveEquipmentRequest(FPatrolEquipmentRequest Request, bool bApproved)
 {
     const FPatrolEquipmentRequest* Pending = PendingRequests.Find(Request.RequestId);
-    if (!Pending || Pending->TargetId != Request.TargetId || Pending->Action != Request.Action) return false;
+    if (!Pending || Pending->ConnectionId != Request.ConnectionId ||
+        Pending->TargetId != Request.TargetId || Pending->Action != Request.Action) return false;
     PendingRequests.Remove(Request.RequestId);
     if (PendingSelectionId == Request.RequestId) PendingSelectionId = 0;
     if (!bApproved) return true;
@@ -181,8 +217,8 @@ bool UPatrolEquipmentComponent::ResolveEquipmentRequest(FPatrolEquipmentRequest 
 void UPatrolEquipmentComponent::RequestInteraction(EPatrolInteractionAction Action)
 {
     if (!OnInteractionRequest.IsBound() || PendingTarget.IsValid() || IsManualInUse()) return;
-    const APlayerState* Player = Character->GetPlayerState();
-    if (!Player) return;
+    const int32 PlayerId = GetInteractionPlayerId();
+    if (PlayerId == INDEX_NONE) return;
 
     AActor* Target = HeldItem;
     if (Action == EPatrolInteractionAction::Grab)
@@ -203,7 +239,8 @@ void UPatrolEquipmentComponent::RequestInteraction(EPatrolInteractionAction Acti
     if (!Id) return;
 
     PendingTarget = Target;
-    PendingInteraction = {NextRequestId++, Player->GetPlayerId(), *Id, Action};
+    const auto* Session = GetSession();
+    PendingInteraction = {NextRequestId++, PlayerId, *Id, Action, Session ? Session->ConnectionId : 0};
     OnInteractionRequest.Broadcast(PendingInteraction);
 }
 
@@ -211,12 +248,12 @@ bool UPatrolEquipmentComponent::ResolveInteractionRequest(FPatrolInteractionRequ
     FVector DropLocation)
 {
     AActor* Target = PendingTarget.Get();
-    if (!Target || Request.RequestId != PendingInteraction.RequestId || Request.PlayerId != PendingInteraction.PlayerId
+    if (!Target || Request.ConnectionId != PendingInteraction.ConnectionId ||
+        Request.RequestId != PendingInteraction.RequestId || Request.PlayerId != PendingInteraction.PlayerId
         || Request.TargetId != PendingInteraction.TargetId || Request.Action != PendingInteraction.Action) return false;
 
     PendingTarget.Reset();
-    const APlayerState* Player = Character->GetPlayerState();
-    if (!Player || Player->GetPlayerId() != Request.PlayerId) return false;
+    if (GetInteractionPlayerId() != Request.PlayerId) return false;
     if (!bApproved) return true;
 
     switch (Request.Action)
@@ -242,13 +279,7 @@ bool UPatrolEquipmentComponent::ResolveInteractionRequest(FPatrolInteractionRequ
 void UPatrolEquipmentComponent::SetIncapacitated(bool bValue)
 {
     bIncapacitated = bValue;
-    if (bValue)
-    {
-        bManualReading = false;
-        PendingRequests.Reset();
-        PendingTarget.Reset();
-        PendingSelectionId = 0;
-    }
+    if (bValue) CancelPendingInput(false);
 }
 
 bool UPatrolEquipmentComponent::IsManualReadingReady() const
@@ -360,7 +391,8 @@ void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     if (!Character || !Character->IsLocallyControlled() || !Camera || !ViewRoot) return;
     APlayerController* PC = Cast<APlayerController>(Character->GetController());
     if (!PC) return;
-    if (bIncapacitated)
+    const auto* Session = GetSession();
+    if (bIncapacitated || (Session && !Session->AllowsGameplay()))
     {
         UpdateManualReading(DeltaTime);
         UpdateEquipmentView(DeltaTime);
