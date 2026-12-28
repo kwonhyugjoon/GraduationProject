@@ -169,6 +169,7 @@ private:
     void SwitchDisplayedEquipment();
     void RefreshEquipment();
     void RefreshFlashlight();
+    void UpdateFlashlightIntensity(float DeltaTime);
     bool WantsFlashlightBeam() const;
     UPROPERTY(Transient) TObjectPtr<ACharacter> Character;
     UPROPERTY(Transient) TObjectPtr<UCameraComponent> Camera;

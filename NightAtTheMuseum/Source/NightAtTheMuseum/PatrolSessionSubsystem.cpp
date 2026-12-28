@@ -1,7 +1,10 @@
 #include "PatrolSessionSubsystem.h"
 #include "PatrolEquipmentComponent.h"
 #include "PatrolPlayerInput.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -14,6 +17,113 @@ constexpr int32 LeaveRoom = 0x0111;
 constexpr int32 ChangeReady = 0x0121;
 constexpr int32 StartRoom = 0x0131;
 constexpr int32 FinishLoading = 0x0141;
+constexpr int32 MaxPlayers = 3;
+
+ACharacter* SpawnRoomCharacter(ACharacter& Local, const FPatrolRoomMember& Member)
+{
+    // Only the world body belongs to a peer. Never duplicate the first-person camera,
+    // equipment lights, local input or saved uniform on an unpossessed character.
+    const FTransform Pose(FRotator(0.f, Member.SpawnYaw, 0.f), Member.SpawnLocation);
+    ACharacter* Peer = Local.GetWorld()->SpawnActorDeferred<ACharacter>(ACharacter::StaticClass(),
+        Pose, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
+    if (!Peer) return nullptr;
+    const UCapsuleComponent* Capsule = Local.GetCapsuleComponent();
+    Peer->GetCapsuleComponent()->SetCapsuleSize(Capsule->GetUnscaledCapsuleRadius(), Capsule->GetUnscaledCapsuleHalfHeight());
+    USkeletalMeshComponent* Body = Peer->GetMesh();
+    Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Body->SetRelativeTransform(Local.GetMesh()->GetRelativeTransform());
+    Body->SetSkeletalMeshAsset(Local.GetMesh()->GetSkeletalMeshAsset());
+    Body->SetAnimInstanceClass(Local.GetMesh()->GetAnimClass());
+    UCharacterMovementComponent* Movement = Peer->GetCharacterMovement();
+    Movement->bRunPhysicsWithNoController = true;
+    if (const auto* Gear = Local.FindComponentByClass<UPatrolEquipmentComponent>())
+        Movement->MaxWalkSpeed = Gear->WalkSpeed;
+    Peer->FinishSpawning(Pose);
+    if (!IsValid(Peer)) return nullptr;
+    Peer->SetReplicates(false);
+    return Peer;
+}
+}
+
+ACharacter* UPatrolSessionSubsystem::FindRoomCharacter(int32 Id) const
+{
+    if (Id < 0 || PlayerId == INDEX_NONE) return nullptr;
+    if (Id == PlayerId)
+    {
+        APlayerController* PC = GetLocalPlayer()->GetPlayerController(GetWorld());
+        return PC ? PC->GetCharacter() : nullptr;
+    }
+    ACharacter* Peer = RemoteCharacters.FindRef(Id).Get();
+    return Peer && Peer->GetWorld() == GetWorld() ? Peer : nullptr;
+}
+
+bool UPatrolSessionSubsystem::RemoveRemoteCharacter(int32 Id)
+{
+    TWeakObjectPtr<ACharacter> Peer;
+    if (!RemoteCharacters.RemoveAndCopyValue(Id, Peer)) return false;
+    if (Peer.IsValid()) Peer->Destroy();
+    return true;
+}
+
+void UPatrolSessionSubsystem::ClearRemoteCharacters()
+{
+    for (const auto& Entry : RemoteCharacters)
+        if (Entry.Value.IsValid()) Entry.Value->Destroy();
+    RemoteCharacters.Reset();
+}
+
+void UPatrolSessionSubsystem::Deinitialize()
+{
+    ClearRemoteCharacters();
+    Super::Deinitialize();
+}
+
+bool UPatrolSessionSubsystem::ApplyRoomMembers(int32 LocalId, const TArray<FPatrolRoomMember>& Members)
+{
+    TSet<int32> Ids;
+    for (const FPatrolRoomMember& Member : Members)
+    {
+        if (Member.PlayerId < 0 || Member.SpawnLocation.ContainsNaN() || !FMath::IsFinite(Member.SpawnYaw)) return false;
+        Ids.Add(Member.PlayerId);
+        if (Ids.Num() > MaxPlayers) return false;
+    }
+    if (!Ids.Contains(LocalId)) return false;
+    APlayerController* PC = GetLocalPlayer()->GetPlayerController(GetWorld());
+    ACharacter* Local = PC ? PC->GetCharacter() : nullptr;
+    if (!Local) return false;
+
+    // A replacement may use a departing character's spot. Keep the previous roster
+    // intact until every newcomer fits, including when the second spawn fails.
+    TArray<ACharacter*> Departing;
+    TMap<int32, TWeakObjectPtr<ACharacter>> Next;
+    for (const auto& Entry : RemoteCharacters)
+    {
+        ACharacter* Peer = Entry.Value.Get();
+        if (!Peer || Peer->GetWorld() != GetWorld()) continue;
+        if (Ids.Contains(Entry.Key)) Next.Add(Entry.Key, Peer);
+        else
+        {
+            Peer->SetActorEnableCollision(false);
+            Departing.Add(Peer);
+        }
+    }
+    TArray<ACharacter*> Spawned;
+    for (const FPatrolRoomMember& Member : Members)
+    {
+        if (Member.PlayerId == LocalId || Next.Contains(Member.PlayerId)) continue;
+        ACharacter* Peer = SpawnRoomCharacter(*Local, Member);
+        if (!Peer)
+        {
+            for (ACharacter* Newcomer : Spawned) Newcomer->Destroy();
+            for (ACharacter* Previous : Departing) Previous->SetActorEnableCollision(true);
+            return false;
+        }
+        Spawned.Add(Peer);
+        Next.Add(Member.PlayerId, Peer);
+    }
+    for (ACharacter* Previous : Departing) Previous->Destroy();
+    RemoteCharacters = MoveTemp(Next);
+    return true;
 }
 
 bool UPatrolSessionSubsystem::AllowsGameplay() const
@@ -89,10 +199,12 @@ bool UPatrolSessionSubsystem::ReceiveSessionSignal(FPatrolSessionSignal Signal)
     if (!ConnectionId || Signal.ConnectionId != ConnectionId || Signal.Sequence <= LastSequence) return false;
     LastSequence = Signal.Sequence;
 
-    // A forced departure and another player's start can arrive without a local request.
+    // Room broadcasts must not consume a pending local request.
+    if (Signal.MessageId == JoinRoom + 2 && !Signal.RequestId && PlayerId != INDEX_NONE)
+        return ApplyRoomMembers(PlayerId, Signal.Members);
     if (Signal.MessageId == LeaveRoom + 2 && !Signal.RequestId &&
-        PlayerId != INDEX_NONE && Signal.PlayerId == PlayerId)
-        return Disconnect(ConnectionId);
+        PlayerId != INDEX_NONE)
+        return Signal.PlayerId == PlayerId ? Disconnect(ConnectionId) : RemoveRemoteCharacter(Signal.PlayerId);
     if (Signal.MessageId == StartRoom + 2 && State == EPatrolSessionState::Ready &&
         !Pending.MessageId && !Signal.RequestId)
     {
@@ -126,6 +238,8 @@ bool UPatrolSessionSubsystem::ReceiveSessionSignal(FPatrolSessionSignal Signal)
     if (Id == JoinRoom)
     {
         if (Signal.PlayerId != Pending.PlayerId) return false;
+        // The single-player loopback fixture has no roster.
+        if (!Signal.Members.IsEmpty() && !ApplyRoomMembers(Signal.PlayerId, Signal.Members)) return false;
         PlayerId = Signal.PlayerId;
         State = EPatrolSessionState::Lobby;
     }
@@ -150,5 +264,6 @@ bool UPatrolSessionSubsystem::Disconnect(int64 ClosedConnectionId)
     PlayerId = INDEX_NONE;
     State = EPatrolSessionState::Disconnected;
     SuspendGameplay(true);
+    ClearRemoteCharacters();
     return true;
 }

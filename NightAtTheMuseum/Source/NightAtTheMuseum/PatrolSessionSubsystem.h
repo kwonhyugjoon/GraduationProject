@@ -3,6 +3,8 @@
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "PatrolSessionSubsystem.generated.h"
 
+class ACharacter;
+
 UENUM(BlueprintType)
 enum class EPatrolSessionState : uint8
 {
@@ -15,6 +17,16 @@ UENUM(BlueprintType)
 enum class EPatrolSessionAction : uint8
 {
     Join, Leave, SetReady, Start, LoadComplete
+};
+
+USTRUCT(BlueprintType)
+struct NIGHTATTHEMUSEUM_API FPatrolRoomMember
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadWrite, Category="Patrol") int32 PlayerId = INDEX_NONE;
+    UPROPERTY(BlueprintReadWrite, Category="Patrol") FVector SpawnLocation = FVector::ZeroVector;
+    UPROPERTY(BlueprintReadWrite, Category="Patrol") float SpawnYaw = 0.f;
 };
 
 // Game-thread handoff. ConnectionId is a local token captured when opening a connection.
@@ -30,6 +42,8 @@ struct NIGHTATTHEMUSEUM_API FPatrolSessionSignal
     UPROPERTY(BlueprintReadWrite, Category="Patrol") int32 PlayerId = INDEX_NONE;
     UPROPERTY(BlueprintReadWrite, Category="Patrol") bool bReady = false;
     UPROPERTY(BlueprintReadWrite, Category="Patrol") bool bApproved = false;
+    // 0x0103 only. Full membership including self. Spawn poses never correct live movement.
+    UPROPERTY(BlueprintReadWrite, Category="Patrol") TArray<FPatrolRoomMember> Members;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolSessionRequested, FPatrolSessionSignal, Request);
@@ -48,6 +62,13 @@ public:
     UFUNCTION(BlueprintPure, Category="Patrol")
     bool AllowsGameplay() const;
 
+    UFUNCTION(BlueprintPure, Category="Patrol")
+    ACharacter* FindRoomCharacter(int32 Id) const;
+
+    const TMap<int32, TWeakObjectPtr<ACharacter>>& GetRemoteCharacters() const { return RemoteCharacters; }
+
+    virtual void Deinitialize() override;
+
     UFUNCTION(BlueprintCallable, Category="Patrol")
     bool RequestSession(EPatrolSessionAction Action, bool bReady = false);
 
@@ -59,7 +80,11 @@ public:
 
 private:
     void SuspendGameplay(bool bClearHeldItem);
+    bool ApplyRoomMembers(int32 LocalId, const TArray<FPatrolRoomMember>& Members);
+    bool RemoveRemoteCharacter(int32 Id);
+    void ClearRemoteCharacters();
 
+    TMap<int32, TWeakObjectPtr<ACharacter>> RemoteCharacters;
     FPatrolSessionSignal Pending;
     int64 NextRequestId = 1;
     int64 LastSequence = 0;

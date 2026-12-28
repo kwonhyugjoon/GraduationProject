@@ -1,4 +1,5 @@
 """PIE cases for verify_lobby_boundaries.py -PatrolSessionTest. No network or saved map."""
+from pathlib import Path
 import unreal as u
 
 
@@ -203,7 +204,149 @@ def session_checks(pawn,controls,gear,item,key,check):
         assert receive(pending,message_id=0x0113,request_id=0)
         assert not receive(pending)
         phase('forced_leave_during_ready',state.DISCONNECTED)
+        yield from room_checks(pawn,session,player,request,receive,confirm,key,check,equipment)
     finally:
         for k in held+['S']: key(k,False)
         for delegate,callback in listeners:
             delegate.remove_callable(callback)
+
+
+def room_checks(pawn,session,player,request,receive,confirm,key,check,equipment):
+    pc = pawn.get_controller()
+    world = pawn.get_world()
+    action = u.PatrolSessionAction
+    find = session.find_room_character
+    z = pawn.get_actor_location().z
+    pawn.set_actor_location(u.Vector(-600,-2000,z),False,True)
+    pc.set_control_rotation(u.Rotator(pitch=-10,yaw=0))
+    me = u.PatrolRoomMember(player,pawn.get_actor_location(),0)
+    left = u.PatrolRoomMember(0,u.Vector(-110,-2110,z),180)
+    right = u.PatrolRoomMember(82,u.Vector(-110,-1950,z),180)
+    roster = [left,me,right]
+
+    def actors():
+        return u.GameplayStatics.get_all_actors_of_class(world,u.Character)
+
+    def shot(name):
+        path = Path(u.Paths.project_dir()) / 'Saved/Review' / ('room_'+name+'.png')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        u.SystemLibrary.execute_console_command(world,'Shot filename="'+str(path)+'" -nosuffix',pc)
+
+    join = request(action.JOIN,0x0101)
+    assert receive(join)
+    check('room_ack_only',not find(player) and len(actors())==1)
+    assert not receive(join,2,members=[left,right])
+    assert receive(join,2,members=roster+[left])
+    yield .5
+    a,b = find(0),find(82)
+    check('room_unique_ids',find(player)==pawn and a and b and a!=b and len(actors())==3,
+          actors=[c.get_name() for c in actors()],ids=[player,0,82])
+    mesh, = a.get_components_by_class(u.SkeletalMeshComponent)
+    check('room_world_body',not a.get_controller() and not a.get_component_by_class(u.CameraComponent)
+          and not a.get_component_by_class(u.PatrolEquipmentComponent) and pc.get_view_target()==pawn
+          and mesh.get_editor_property('skeletal_mesh_asset').get_name()=='SK_PatrolWorld'
+          and mesh.get_anim_instance() and not mesh.get_editor_property('owner_no_see'))
+    check('room_grounded',all(c.get_component_by_class(u.CharacterMovementComponent).is_moving_on_ground()
+          and abs(c.get_actor_location().z-z)<1 for c in (a,b)),z=[c.get_actor_location().z for c in (a,b)])
+
+    def update(members,**kw):
+        return receive(join,2,request_id=0,members=members,**kw)
+
+    ready = request(action.SET_READY,0x0121,True)
+    extra = u.PatrolRoomMember(99,u.Vector(50,-2000,z),180)
+    assert not update([me,left,right,extra]) and not update([me,left,u.PatrolRoomMember()])
+    assert not update([me],connection_id=join.connection_id-1,sequence=99999)
+    assert not update([me],sequence=1)
+    check('room_bad_lists_ignored',len(actors())==3 and not find(99) and find(0)==a and find(82)==b)
+    blocked = u.PatrolRoomMember(88,u.Vector(1450,-600,z),180)
+    accepted = update([me,extra,blocked])
+    check('room_blocked_spawn_preserves_team',not accepted and len(actors())==3 and not find(99) and
+          not find(88) and find(0)==a and find(82)==b and a.get_actor_enable_collision()
+          and b.get_actor_enable_collision(),accepted=accepted,actors=[c.get_name() for c in actors()])
+    assert update([right,left,me]) and receive(ready) and receive(ready,2)
+    check('room_ready_preserved',session.get_editor_property('state')==u.PatrolSessionState.READY)
+    confirm(request(action.START,0x0131))
+    confirm(request(action.LOAD_COMPLETE,0x0141))
+    gear = pawn.get_component_by_class(u.PatrolEquipmentComponent)
+    if not gear.get_editor_property('flashlight_on'):
+        gear.toggle_flashlight()
+        assert gear.resolve_equipment_request(equipment.pop(),True)
+    yield .25
+    shot('three')
+    yield .8
+
+    initial = a.get_actor_location()
+    waiting = b.get_actor_location()
+    steps = []
+    key('W',True)
+    repeated = False
+    while initial.x-a.get_actor_location().x<145:
+        a.add_movement_input(u.Vector(-1,0,0),1,True)
+        yield 0
+        steps.append(mesh.get_socket_location('foot_l').x-a.get_actor_location().x)
+        if not repeated and initial.x-a.get_actor_location().x>=40:
+            repeated = True
+            before = a.get_actor_location()
+            speed = a.get_velocity().length()
+            assert update(roster)
+            check('room_duplicate_during_walk',find(0)==a and find(82)==b and len(actors())==3 and
+                  (a.get_actor_location()-before).length()<.01 and a.get_velocity().length()==speed and speed>0,
+                  speed=speed)
+            shot('walk')
+        assert len(steps)<180
+    key('W',False)
+    check('room_independent_walk',repeated and pawn.get_velocity().x>250 and a.get_velocity().x<-250 and
+          (b.get_actor_location()-waiting).length()<1 and max(steps)-min(steps)>5,
+          local=pawn.get_velocity().x,peer=a.get_velocity().x,foot_range=max(steps)-min(steps))
+    yield .55
+    check('room_stop',all(c.get_velocity().length()<1 for c in (pawn,a,b)),
+          speeds=[c.get_velocity().length() for c in (pawn,a,b)])
+    assert receive(join,message_id=0x0113,player_id=0,request_id=0)
+    assert not receive(join,message_id=0x0113,player_id=0,request_id=0)
+    yield .2
+    check('room_only_departed_removed',not find(0) and find(player)==pawn and find(82)==b and
+          len(actors())==2 and (b.get_actor_location()-waiting).length()<1 and pc.get_view_target()==pawn,
+          actors=[c.get_name() for c in actors()],ids=[player,82])
+    shot('two')
+    yield .8
+    key('S',True)
+    yield .3
+    key('S',False)
+    check('room_still_playable',pawn.get_velocity().x<-250 and find(82)==b and b.get_velocity().length()<1)
+    replacement = u.PatrolRoomMember(99,waiting,180)
+    assert update([me,replacement])
+    yield .2
+    check('room_replace_same_position',not find(82) and find(99) and len(actors())==2 and
+          (find(99).get_actor_location()-waiting).length()<1 and find(player)==pawn)
+
+    # Same distance on opposite sides of the doorway and the adjoining solid wall.
+    lamp = next(c for c in pawn.get_components_by_class(u.SpotLightComponent) if c.get_name()=='PatrolFlashlightBeam')
+    def intensity():
+        assert lamp.is_visible()
+        return lamp.get_editor_property('intensity')
+    def position(x,y):
+        pawn.set_actor_location(u.Vector(x,y,z),False,True)
+        find(99).set_actor_location(u.Vector(1710,y,z),False,True)
+        pc.set_control_rotation(u.Rotator(pitch=-7,yaw=0))
+    position(1200,-760)
+    yield .85
+    full = intensity()
+    check('room_light_behind_wall',full==2850,cd=full)
+    position(1200,-1200)
+    yield .3
+    far = intensity()
+    check('room_light_doorway',0<far<full,cd=far)
+    position(1480,-1200)
+    yield .3
+    near = intensity()
+    check('room_light_near',0<near<far,cd=near)
+    shot('near')
+    yield .3
+    pc.set_control_rotation(u.Rotator(yaw=90))
+    yield .1
+    check('room_light_recovering',near<intensity()<full,cd=intensity())
+    yield .9
+    check('room_light_restored',intensity()==full,cd=intensity())
+    assert session.disconnect(join.connection_id)
+    yield .2
+    check('room_cleanup',not find(player) and not find(99) and actors()==[pawn] and pc.get_view_target()==pawn)

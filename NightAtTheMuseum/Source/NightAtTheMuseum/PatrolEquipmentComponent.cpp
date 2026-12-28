@@ -31,6 +31,8 @@ constexpr float ManualReadExitDuration = .22f;
 const FVector ManualReadLocationOffset(-6.0, 0.0, 10.0);
 const FRotator ManualReadRotationOffset(6.0, 0.0, 0.0);
 constexpr double ManualReadSwayScale = .20;
+constexpr float FlashlightCandela = 2850.f;
+constexpr float TeammateLux = 3.f;
 
 struct FEquipmentClearance
 {
@@ -93,7 +95,7 @@ void UPatrolEquipmentComponent::BeginPlay()
     FlashlightBeam = NewObject<USpotLightComponent>(Character, TEXT("PatrolFlashlightBeam"));
     FlashlightBeam->SetupAttachment(Camera);
     FlashlightBeam->SetIntensityUnits(ELightUnits::Candelas);
-    FlashlightBeam->SetIntensity(2850.f);
+    FlashlightBeam->SetIntensity(FlashlightCandela);
     FlashlightBeam->SetSpecularScale(.40f);
     FlashlightBeam->SetSoftSourceRadius(12.f);
     FlashlightBeam->SetAttenuationRadius(2200.f);
@@ -385,6 +387,47 @@ bool UPatrolEquipmentComponent::WantsFlashlightBeam() const
     return HandSlot == 1 && IsEquipmentReady() && bFlashlightOn;
 }
 
+void UPatrolEquipmentComponent::UpdateFlashlightIntensity(float DeltaTime)
+{
+    const auto* Session = GetSession();
+    if (!Session) return;
+    float Target = FlashlightCandela;
+    const FVector Origin = FlashlightBeam->GetComponentLocation();
+    const FVector Forward = FlashlightBeam->GetForwardVector();
+    const double Range = FlashlightBeam->AttenuationRadius;
+    static const FName Samples[] = {TEXT("head"), TEXT("spine_03"), TEXT("pelvis")};
+    for (const auto& Entry : Session->GetRemoteCharacters())
+    {
+        const ACharacter* Peer = Entry.Value.Get();
+        if (!Peer || Peer->GetWorld() != GetWorld() || Peer->IsHidden()) continue;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(PatrolTeammateLight), false, Character);
+        Query.AddIgnoredActor(Peer);
+        for (const FName Bone : Samples)
+        {
+            const FVector Point = Peer->GetMesh()->GetSocketLocation(Bone);
+            const FVector Offset = Point - Origin;
+            const double Depth = FVector::DotProduct(Offset, Forward);
+            if (Depth <= 0. || Offset.SizeSquared() >= Range * Range) continue;
+
+            // Estimate the illuminated edge of the face or jacket, not just its centre.
+            const double Radius = 18.;
+            const double Side = FMath::Max(0., (Offset - Forward * Depth).Size() - Radius);
+            const double Angle = FMath::RadiansToDegrees(FMath::Atan2(Side, Depth));
+            if (Angle >= FlashlightBeam->OuterConeAngle) continue;
+            const double Cone = 1. - FMath::SmoothStep(double(FlashlightBeam->InnerConeAngle),
+                double(FlashlightBeam->OuterConeAngle), Angle);
+            const double Distance = FMath::Max(10., Offset.Size() - Radius);
+            const double Falloff = Cone * (1. - FMath::Pow(Distance / Range, 4.));
+            const float Limit = TeammateLux * FMath::Square(Distance * .01 / FMath::Max(.001, Falloff));
+            if (Limit < Target && !GetWorld()->LineTraceTestByChannel(Origin, Point, ECC_Visibility, Query))
+                Target = Limit;
+        }
+    }
+    // Clamp on entry to avoid a white frame. Recover in exposure stops as the beam moves away.
+    const float Recovered = FlashlightBeam->Intensity * FMath::Exp2(DeltaTime * 18.f);
+    FlashlightBeam->SetIntensity(FMath::Min(Target, Recovered));
+}
+
 void UPatrolEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -556,6 +599,7 @@ void UPatrolEquipmentComponent::UpdateEquipmentView(float DeltaTime)
 
     FlashlightBeam->SetWorldLocationAndRotation(bBeamBlocked ? FVector(BeamHit.Location) : IntendedLight,
         CameraTransform.GetRotation() * FRotator(10.f, 0.f, 0.f).Quaternion());
+    if (HeldView->IsVisible()) UpdateFlashlightIntensity(DeltaTime);
     // Keep the origin on this side of the wall even when the hand has no room.
     FlashlightBeam->SetVisibility(HeldView->IsVisible());
 }
