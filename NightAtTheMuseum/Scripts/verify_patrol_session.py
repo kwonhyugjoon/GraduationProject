@@ -205,6 +205,7 @@ def session_checks(pawn,controls,gear,item,key,check):
         assert not receive(pending)
         phase('forced_leave_during_ready',state.DISCONNECTED)
         yield from room_checks(pawn,session,player,request,receive,confirm,key,check,equipment)
+        yield from reentry_checks(pawn,controls,player,request,receive,confirm,key,check)
     finally:
         for k in held+['S']: key(k,False)
         for delegate,callback in listeners:
@@ -350,3 +351,110 @@ def room_checks(pawn,session,player,request,receive,confirm,key,check,equipment)
     assert session.disconnect(join.connection_id)
     yield .2
     check('room_cleanup',not find(player) and not find(99) and actors()==[pawn] and pc.get_view_target()==pawn)
+
+
+def reentry_checks(pawn,controls,player,request,receive,confirm,key,check):
+    session = controls.get_patrol_session()
+    find = session.find_room_character
+    action = u.PatrolSessionAction
+    pc = pawn.get_controller()
+    z = pawn.get_actor_location().z
+
+    def count():
+        return len(u.GameplayStatics.get_all_actors_of_class(pawn.get_world(),u.Character))
+
+    def start():
+        confirm(request(action.SET_READY,0x0121,True))
+        confirm(request(action.START,0x0131))
+        confirm(request(action.LOAD_COMPLETE,0x0141))
+
+    def member(pid,x,y,yaw=0):
+        return u.PatrolRoomMember(pid,u.Vector(x,y,z),yaw)
+
+    me = member(player,-720,-2000)
+    staying = member(82,-720,-1740)
+    slot = member(0,-720,-2260)
+    roster = [me,staying,slot]
+    join = request(action.JOIN,0x0101)
+    assert receive(join) and receive(join,2,members=roster)
+    start()
+    yield .25
+    check('entry_uses_assigned_position',find(player)==pawn and count()==3 and
+          (pawn.get_actor_location()-me.spawn_location).length()<1,
+          error_cm=(pawn.get_actor_location()-me.spawn_location).length())
+
+    # Keep both survivors moving across departures, including immediate reuse of the same ID.
+    other = find(82)
+    key('W',True)
+    for _ in range(12):
+        other.add_movement_input(u.Vector(1,0,0),1,True)
+        yield 0
+    for step,next_id in enumerate([0,41,0,0]):
+        departing = find(slot.player_id)
+        previous = departing.get_name()
+        for _ in range(5):
+            departing.add_movement_input(u.Vector(1,0,0),1,True)
+            other.add_movement_input(u.Vector(1,0,0),1,True)
+            yield 0
+        assert departing.get_velocity().x>0
+        departing.add_movement_input(u.Vector(1,0,0),1,True)
+        assert receive(join,message_id=0x0113,request_id=0,player_id=slot.player_id)
+        assert not find(slot.player_id) and count()==2
+        slot = member(next_id,-720,-2260)
+        roster = [slot,me,staying]
+        assert receive(join,2,request_id=0,members=roster)
+        fresh = find(next_id)
+        assert receive(join,2,request_id=0,members=roster[::-1])
+        assert not receive(join,message_id=0x0113,request_id=0,player_id=next_id,sequence=1)
+        other.add_movement_input(u.Vector(1,0,0),1,True)
+        yield 0
+        check('reentry_slot_'+str(step),count()==3 and fresh==find(next_id) and fresh.get_name()!=previous
+              and fresh.get_velocity().length()<1 and (fresh.get_actor_location()-slot.spawn_location).length()<1
+              and find(player)==pawn and find(82)==other and min(other.get_velocity().x,pawn.get_velocity().x)>250,
+              player=next_id,old=previous,new=fresh.get_name(),speeds=[c.get_velocity().x for c in (pawn,other,fresh)])
+
+    # Leave mid-sprint without a frame between disconnect and the next join.
+    key('LeftShift',True)
+    sprint = u.PatrolMoveInput(u.Vector(1,0,0),True)
+    controls.set_movement_response(sprint,join.connection_id)
+    yield .3
+    assert pawn.get_velocity().length()>500
+    old = pawn.get_actor_location()
+    # A shove queued on the last frame belongs to the old connection.
+    pawn.launch_character(u.Vector(0,480,0),True,True)
+    assert session.disconnect(join.connection_id)
+    assert count()==1 and not find(player)
+    again = request(action.JOIN,0x0101)
+    assert receive(again)
+    # Neither an obstructed local start nor a failed teammate spawn can commit a partial room.
+    blocked = member(7,1450,-600)
+    new_start = member(player,-840,-2100,90)
+    assert not receive(again,2,members=[member(player,1450,-600),staying])
+    assert not receive(again,2,members=[new_start,staying,blocked])
+    check('reentry_rollback',count()==1 and not find(player) and pawn.get_actor_enable_collision()
+          and abs(pc.get_control_rotation().yaw)<.1 and abs(pawn.get_actor_rotation().yaw)<.1
+          and (pawn.get_actor_location()-old).length()<.01 and not session.allows_gameplay())
+    swap = u.PatrolRoomMember(41,old,180)
+    assert receive(again,2,members=[swap,staying,new_start])
+    start()
+    # Later rosters are membership updates, even if they repeat an earlier start pose.
+    assert receive(again,2,request_id=0,members=[me,staying,swap])
+    controls.set_movement_response(sprint,join.connection_id)
+    yield .3
+    intent = controls.get_editor_property('movement_request')
+    check('reentry_no_old_input',count()==3 and find(player)==pawn and pc.get_view_target()==pawn and
+          pawn.get_velocity().length()<1 and not intent.sprint and intent.world_input.length()<.01 and
+          abs(pc.get_control_rotation().yaw-90)<.1 and (pawn.get_actor_location()-new_start.spawn_location).length()<1
+          and (find(41).get_actor_location()-old).length()<1,speed=pawn.get_velocity().length(),
+          offset_cm=(pawn.get_actor_location()-new_start.spawn_location).length(),
+          pending=intent.world_input.length(),sprint=intent.sprint,yaw=pc.get_control_rotation().yaw)
+    key('W',False)
+    key('LeftShift',False)
+    yield .1
+    key('W',True)
+    yield .3
+    key('W',False)
+    check('reentry_fresh_input',pawn.get_velocity().y>290 and abs(pawn.get_velocity().x)<1,
+          speed=pawn.get_velocity().y)
+    confirm(request(action.LEAVE,0x0111))
+    check('reentry_left_clean',count()==1 and not find(41) and not find(82) and not find(player))

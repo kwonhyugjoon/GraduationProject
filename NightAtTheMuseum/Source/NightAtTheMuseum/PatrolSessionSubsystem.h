@@ -79,7 +79,7 @@ public:
     bool Disconnect(int64 ClosedConnectionId);
 
 private:
-    void SuspendGameplay(bool bClearHeldItem);
+    void SuspendGameplay(bool bResetPlayer);
     bool ApplyRoomMembers(int32 LocalId, const TArray<FPatrolRoomMember>& Members);
     bool RemoveRemoteCharacter(int32 Id);
     void ClearRemoteCharacters();

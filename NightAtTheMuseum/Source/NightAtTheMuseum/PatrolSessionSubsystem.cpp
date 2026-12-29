@@ -81,16 +81,26 @@ void UPatrolSessionSubsystem::Deinitialize()
 bool UPatrolSessionSubsystem::ApplyRoomMembers(int32 LocalId, const TArray<FPatrolRoomMember>& Members)
 {
     TSet<int32> Ids;
+    const FPatrolRoomMember* LocalStart = nullptr;
     for (const FPatrolRoomMember& Member : Members)
     {
         if (Member.PlayerId < 0 || Member.SpawnLocation.ContainsNaN() || !FMath::IsFinite(Member.SpawnYaw)) return false;
+        if (Member.PlayerId == LocalId && !LocalStart) LocalStart = &Member;
         Ids.Add(Member.PlayerId);
         if (Ids.Num() > MaxPlayers) return false;
     }
-    if (!Ids.Contains(LocalId)) return false;
+    if (!LocalStart) return false;
     APlayerController* PC = GetLocalPlayer()->GetPlayerController(GetWorld());
     ACharacter* Local = PC ? PC->GetCharacter() : nullptr;
     if (!Local) return false;
+
+    // A confirmed join reuses the camera pawn. Vacate its old spot before spawning
+    // peers, but never reposition a player on a subsequent roster broadcast.
+    const bool bJoining = PlayerId == INDEX_NONE;
+    const FTransform PreviousPose = Local->GetActorTransform();
+    const FRotator Facing(0.f, LocalStart->SpawnYaw, 0.f);
+    if (bJoining && (GetWorld()->EncroachingBlockingGeometry(Local, LocalStart->SpawnLocation, Facing) ||
+        !Local->TeleportTo(LocalStart->SpawnLocation, Facing, false, true))) return false;
 
     // A replacement may use a departing character's spot. Keep the previous roster
     // intact until every newcomer fits, including when the second spawn fails.
@@ -116,6 +126,7 @@ bool UPatrolSessionSubsystem::ApplyRoomMembers(int32 LocalId, const TArray<FPatr
         {
             for (ACharacter* Newcomer : Spawned) Newcomer->Destroy();
             for (ACharacter* Previous : Departing) Previous->SetActorEnableCollision(true);
+            if (bJoining) Local->TeleportTo(PreviousPose.GetLocation(), PreviousPose.Rotator(), false, true);
             return false;
         }
         Spawned.Add(Peer);
@@ -123,6 +134,7 @@ bool UPatrolSessionSubsystem::ApplyRoomMembers(int32 LocalId, const TArray<FPatr
     }
     for (ACharacter* Previous : Departing) Previous->Destroy();
     RemoteCharacters = MoveTemp(Next);
+    if (bJoining) PC->SetControlRotation(Facing);
     return true;
 }
 
@@ -132,7 +144,7 @@ bool UPatrolSessionSubsystem::AllowsGameplay() const
         (State == EPatrolSessionState::Playing && Pending.MessageId != LeaveRoom);
 }
 
-void UPatrolSessionSubsystem::SuspendGameplay(bool bClearHeldItem)
+void UPatrolSessionSubsystem::SuspendGameplay(bool bResetPlayer)
 {
     APlayerController* PC = GetLocalPlayer()->GetPlayerController(GetWorld());
     if (!PC) return;
@@ -148,8 +160,9 @@ void UPatrolSessionSubsystem::SuspendGameplay(bool bClearHeldItem)
         Character->ConsumeMovementInputVector();
         Character->StopJumping();
         Character->GetCharacterMovement()->StopMovementImmediately();
+        if (bResetPlayer) Character->GetCharacterMovement()->ClearAccumulatedForces();
         if (auto* Gear = Character->FindComponentByClass<UPatrolEquipmentComponent>())
-            Gear->CancelPendingInput(bClearHeldItem);
+            Gear->CancelPendingInput(bResetPlayer);
     }
 }
 
