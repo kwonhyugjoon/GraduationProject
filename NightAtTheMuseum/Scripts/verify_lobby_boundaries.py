@@ -205,7 +205,7 @@ def run(world, pc, pawn):
         pc.set_control_rotation(u.Rotator(yaw=180,pitch=-20))
         yield .6
         item, = u.GameplayStatics.get_all_actors_with_tag(world,'Security')
-        yield from session_checks(pawn,player_input,gear,item,key,check)
+        yield from session_checks(pawn,player_input,gear,item,key,check,rooms)
         return
     place(*route[0])
     yield .55

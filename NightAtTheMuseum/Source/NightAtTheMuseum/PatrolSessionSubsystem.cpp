@@ -36,6 +36,14 @@ ACharacter* SpawnRoomCharacter(ACharacter& Local, const FPatrolRoomMember& Membe
     Body->SetAnimInstanceClass(Local.GetMesh()->GetAnimClass());
     UCharacterMovementComponent* Movement = Peer->GetCharacterMovement();
     Movement->bRunPhysicsWithNoController = true;
+    // The bare ACharacter defaults accelerate and brake differently from the patrol pawn.
+    const UCharacterMovementComponent* LocalMovement = Local.GetCharacterMovement();
+    Movement->MaxAcceleration = LocalMovement->MaxAcceleration;
+    Movement->GroundFriction = LocalMovement->GroundFriction;
+    Movement->BrakingDecelerationWalking = LocalMovement->BrakingDecelerationWalking;
+    Movement->bUseSeparateBrakingFriction = LocalMovement->bUseSeparateBrakingFriction;
+    Movement->BrakingFriction = LocalMovement->BrakingFriction;
+    Movement->BrakingFrictionFactor = LocalMovement->BrakingFrictionFactor;
     if (const auto* Gear = Local.FindComponentByClass<UPatrolEquipmentComponent>())
         Movement->MaxWalkSpeed = Gear->WalkSpeed;
     Peer->FinishSpawning(Pose);

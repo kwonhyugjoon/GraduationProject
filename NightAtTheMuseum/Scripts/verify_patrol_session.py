@@ -3,7 +3,10 @@ from pathlib import Path
 import unreal as u
 
 
-def session_checks(pawn,controls,gear,item,key,check):
+ROOM_IDS = (41,73,0)
+
+
+def session_checks(pawn,controls,gear,item,key,check,rooms):
     session = controls.get_patrol_session()
     action,state = u.PatrolSessionAction,u.PatrolSessionState
     sent,equipment,items = [],[],[]
@@ -206,6 +209,17 @@ def session_checks(pawn,controls,gear,item,key,check):
         phase('forced_leave_during_ready',state.DISCONNECTED)
         yield from room_checks(pawn,session,player,request,receive,confirm,key,check,equipment)
         yield from reentry_checks(pawn,controls,player,request,receive,confirm,key,check)
+        # Replay the same three lanes from each player's camera in a single PIE run.
+        for player in ROOM_IDS:
+            roster = [u.PatrolRoomMember(pid,u.Vector(-720,-2000+i*200,pawn.get_actor_location().z),0)
+                      for i,pid in enumerate(ROOM_IDS)]
+            join = request(action.JOIN,0x0101)
+            assert receive(join) and receive(join,2,members=roster)
+            confirm(request(action.SET_READY,0x0121,True))
+            confirm(request(action.START,0x0131))
+            confirm(request(action.LOAD_COMPLETE,0x0141))
+            yield from boundary_checks(pawn,controls,gear,key,check,rooms,items)
+            confirm(request(action.LEAVE,0x0111))
     finally:
         for k in held+['S']: key(k,False)
         for delegate,callback in listeners:
@@ -458,3 +472,103 @@ def reentry_checks(pawn,controls,player,request,receive,confirm,key,check):
           speed=pawn.get_velocity().y)
     confirm(request(action.LEAVE,0x0111))
     check('reentry_left_clean',count()==1 and not find(41) and not find(82) and not find(player))
+
+
+def boundary_checks(pawn,controls,gear,key,check,rooms,requests):
+    world = pawn.get_world()
+    pc = pawn.get_controller()
+    camera = u.GameplayStatics.get_player_camera_manager(world,0)
+    session = controls.get_patrol_session()
+    player = session.get_editor_property('player_id')
+    team = [session.find_room_character(pid) for pid in ROOM_IDS]
+    actors = u.GameplayStatics.get_all_actors_of_class(world,u.Character)
+    prefix = 'team_'+str(player)+'_'
+    check(prefix+'roster',len(actors)==3 and all(c in team for c in actors) and
+          session.find_room_character(player)==pawn and pc.get_view_target()==pawn,
+          ids=list(ROOM_IDS),local=player,count=len(actors))
+    radius = pawn.get_component_by_class(u.CapsuleComponent).get_scaled_capsule_radius()
+    signs = (1,-1,1)
+
+    def walk(offsets,wall):
+        for c,side,sign in zip(team,offsets,signs):
+            c.get_component_by_class(u.CharacterMovementComponent).stop_movement_immediately()
+            start = door+tangent*side-normal*(205*sign)
+            c.set_actor_location(start,False,True)
+        yield 0
+        key('W',True)
+        start_time = u.GameplayStatics.get_time_seconds(world)
+        while u.GameplayStatics.get_time_seconds(world)-start_time<1.25:
+            for i,c in enumerate(team):
+                direction = normal*signs[i]
+                # The third lane approaches the partition obliquely, then faces the wall.
+                if wall and i==2 and (c.get_actor_location()-door).dot(normal)<-56:
+                    direction = (direction-tangent*.3).normal()
+                facing = u.MathLibrary.find_look_at_rotation(door,door+direction)
+                if c==pawn:
+                    pc.set_control_rotation(facing)
+                else:
+                    c.set_actor_rotation(facing,False)
+                    c.add_movement_input(direction,1,True)
+            yield 0
+        key('W',False)
+
+    for name,(x,y),width,(nx,ny),_,_ in rooms:
+        door = u.Vector(x,y,pawn.get_actor_location().z)
+        normal,tangent = u.Vector(nx,ny,0),u.Vector(-ny,nx,0)
+        label = prefix+name
+        # Opposing lanes leave 5 cm between each outside capsule and the door frame.
+        lane = width/2-radius-5
+        offsets = (-lane,0,lane)
+        yield from walk(offsets,False)
+        depth = [(c.get_actor_location()-door).dot(normal)*s for c,s in zip(team,signs)]
+        drift = [abs((c.get_actor_location()-door).dot(tangent)-o) for c,o in zip(team,offsets)]
+        # Measure both the crossing and the coast after releasing the key.
+        for _ in range(18):
+            yield 0
+        coast = [(c.get_actor_location()-door).dot(normal)*s-d for c,s,d in zip(team,signs,depth)]
+        check(label+'_door',min(depth)>100 and max(drift)<1 and max(depth)-min(depth)<1 and
+              max(coast)-min(coast)<1 and all(c.get_velocity().length()<1 for c in team),
+              depth=depth,drift=drift,coast=coast)
+        yield from walk((185,260,385),True)
+        gaps = [-(c.get_actor_location()-door).dot(normal)*s-19 for c,s in zip(team,signs)]
+        speeds = [c.get_velocity().length() for c in team]
+        check(label+'_wall',all(abs(g-radius)<1 for g in gaps) and max(speeds)<1,
+              gaps=gaps,speeds=speeds,radius=radius)
+
+        item, = u.GameplayStatics.get_all_actors_with_tag(world,name)
+        original = item.get_actor_location()
+        try:
+            for side in (1,-1):
+                # Keep the same target within reach of all three, on alternate sides.
+                target = door+tangent*260+normal*(side*130)
+                item.set_actor_location(target,False,True)
+                for _ in range(5):
+                    pc.set_control_rotation(u.MathLibrary.find_look_at_rotation(camera.get_camera_location(),target))
+                    yield 0
+                eye = camera.get_camera_location()
+                alignment = camera.get_camera_rotation().get_forward_vector().dot((target-eye).normal())
+                hit = u.SystemLibrary.line_trace_single(world,eye,target,u.TraceTypeQuery.TRACE_TYPE_QUERY1,
+                    False,[pawn,item],u.DrawDebugTrace.NONE,True)
+                # HitActor is output 9 of the engine's BreakHitResult tuple.
+                blocker = hit.to_tuple()[9].get_actor_label() if hit else None
+                distance = (item.get_actor_location()-pawn.get_actor_location()).length()
+                visible = side==-signs[ROOM_IDS.index(player)]
+                candidate = controls.find_grab_target()
+                before = len(requests)
+                key('E',True)
+                yield 0
+                key('E',False)
+                yield 0
+                sent = requests[before:]
+                check(label+('_inside' if side==1 else '_outside'),
+                      alignment>.999 and distance<=235 and (target-item.get_actor_location()).length()<.01 and
+                      (blocker is None if visible else (blocker or '').startswith('Wall_')) and
+                      candidate==(item if visible else None) and len(sent)==int(visible) and
+                      all(r.player_id==player and r.action==u.PatrolInteractionAction.GRAB and
+                          str(r.target_id)=='Patrol.Id.'+name for r in sent),
+                      distance=distance,blocker=blocker,candidate=candidate.get_actor_label() if candidate else None,
+                      requests=len(sent),aim_dot=alignment)
+                if sent:
+                    assert gear.resolve_interaction_request(sent[0],False,target)
+        finally:
+            item.set_actor_location(original,False,True)
