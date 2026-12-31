@@ -8,6 +8,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace
 {
@@ -17,6 +18,9 @@ constexpr int32 LeaveRoom = 0x0111;
 constexpr int32 ChangeReady = 0x0121;
 constexpr int32 StartRoom = 0x0131;
 constexpr int32 FinishLoading = 0x0141;
+constexpr int32 InteractionRequest = 0x0221;
+constexpr int32 InteractionReply = 0x0222;
+constexpr int32 InteractionEvent = 0x0223;
 constexpr int32 MaxPlayers = 3;
 
 ACharacter* SpawnRoomCharacter(ACharacter& Local, const FPatrolRoomMember& Member)
@@ -65,10 +69,86 @@ ACharacter* UPatrolSessionSubsystem::FindRoomCharacter(int32 Id) const
     return Peer && Peer->GetWorld() == GetWorld() ? Peer : nullptr;
 }
 
+AActor* UPatrolSessionSubsystem::FindHeldItem(int32 Id) const
+{
+    ACharacter* Character = FindRoomCharacter(Id);
+    if (!Character) return nullptr;
+    if (Id != PlayerId) return RemoteInteractions.FindRef(Id).Item.Get();
+    const auto* Gear = Character->FindComponentByClass<UPatrolEquipmentComponent>();
+    return Gear ? Gear->HeldItem.Get() : nullptr;
+}
+
+bool UPatrolSessionSubsystem::SendInteractionRequest(FPatrolInteractionRequest& Request)
+{
+    if (State != EPatrolSessionState::Playing || !AllowsGameplay() || !OnSessionRequest.IsBound()) return false;
+    // Record the ID before broadcasting, including for synchronous test responders.
+    Request.RequestId = NextRequestId++;
+    FPatrolSessionSignal Signal{ConnectionId, 0, InteractionRequest, Request.RequestId, PlayerId};
+    Signal.TargetId = Request.TargetId;
+    Signal.Action = Request.Action;
+    OnSessionRequest.Broadcast(Signal);
+    return true;
+}
+
+bool UPatrolSessionSubsystem::ApplyInteraction(const FPatrolSessionSignal& Signal)
+{
+    if (State != EPatrolSessionState::Playing || Signal.RequestId <= 0 || Signal.TargetId.IsNone()) return false;
+    ACharacter* Character = FindRoomCharacter(Signal.PlayerId);
+    if (!Character) return false;
+    if (Signal.PlayerId == PlayerId)
+    {
+        auto* Gear = Character->FindComponentByClass<UPatrolEquipmentComponent>();
+        if (!Gear) return false;
+        const FPatrolInteractionRequest Request{Signal.RequestId, PlayerId, Signal.TargetId, Signal.Action, ConnectionId};
+        // Approval alone never changes ownership or fires the use effect.
+        if (Signal.MessageId == InteractionReply && Signal.bApproved)
+            return Gear->MatchesPendingInteraction(Request);
+        return Gear->ResolveInteractionRequest(Request, Signal.MessageId == InteractionEvent, Signal.DropLocation);
+    }
+
+    if (Signal.MessageId != InteractionEvent) return false;
+    FRemoteInteraction& Peer = RemoteInteractions.FindOrAdd(Signal.PlayerId);
+    if (Signal.RequestId <= Peer.LastRequestId) return false;
+    AActor* Item = Peer.Item.Get();
+    if (Signal.Action == EPatrolInteractionAction::Grab)
+    {
+        if (Item || !Signal.TargetId.ToString().StartsWith(TEXT("Patrol.Id."))) return false;
+        TArray<AActor*> Matches;
+        UGameplayStatics::GetAllActorsWithTag(GetWorld(), Signal.TargetId, Matches);
+        if (Matches.Num() != 1 || Matches[0]->IsHidden() ||
+            !Matches[0]->ActorHasTag(TEXT("Patrol.Grabbable"))) return false;
+        Peer.Item = Matches[0];
+        Peer.TargetId = Signal.TargetId;
+        UPatrolEquipmentComponent::SetItemHeld(*Matches[0], true);
+    }
+    else
+    {
+        if (!Item || Peer.TargetId != Signal.TargetId) return false;
+        if (Signal.Action == EPatrolInteractionAction::Drop)
+        {
+            if (Signal.DropLocation.ContainsNaN() || !Item->SetActorLocation(Signal.DropLocation)) return false;
+            UPatrolEquipmentComponent::SetItemHeld(*Item, false);
+            Peer.Item.Reset();
+            Peer.TargetId = NAME_None;
+        }
+        else if (Signal.Action != EPatrolInteractionAction::Use) return false;
+    }
+    Peer.LastRequestId = Signal.RequestId;
+    return true;
+}
+
+void UPatrolSessionSubsystem::ReleaseRemoteItem(int32 Id)
+{
+    FRemoteInteraction Peer;
+    if (RemoteInteractions.RemoveAndCopyValue(Id, Peer) && Peer.Item.IsValid())
+        UPatrolEquipmentComponent::SetItemHeld(*Peer.Item.Get(), false);
+}
+
 bool UPatrolSessionSubsystem::RemoveRemoteCharacter(int32 Id)
 {
     TWeakObjectPtr<ACharacter> Peer;
     if (!RemoteCharacters.RemoveAndCopyValue(Id, Peer)) return false;
+    ReleaseRemoteItem(Id);
     if (Peer.IsValid()) Peer->Destroy();
     return true;
 }
@@ -76,7 +156,10 @@ bool UPatrolSessionSubsystem::RemoveRemoteCharacter(int32 Id)
 void UPatrolSessionSubsystem::ClearRemoteCharacters()
 {
     for (const auto& Entry : RemoteCharacters)
+    {
+        ReleaseRemoteItem(Entry.Key);
         if (Entry.Value.IsValid()) Entry.Value->Destroy();
+    }
     RemoteCharacters.Reset();
 }
 
@@ -141,6 +224,8 @@ bool UPatrolSessionSubsystem::ApplyRoomMembers(int32 LocalId, const TArray<FPatr
         Next.Add(Member.PlayerId, Peer);
     }
     for (ACharacter* Previous : Departing) Previous->Destroy();
+    for (const auto& Entry : RemoteCharacters)
+        if (!Next.Contains(Entry.Key)) ReleaseRemoteItem(Entry.Key);
     RemoteCharacters = MoveTemp(Next);
     if (bJoining) PC->SetControlRotation(Facing);
     return true;
@@ -219,6 +304,8 @@ bool UPatrolSessionSubsystem::ReceiveSessionSignal(FPatrolSessionSignal Signal)
 {
     if (!ConnectionId || Signal.ConnectionId != ConnectionId || Signal.Sequence <= LastSequence) return false;
     LastSequence = Signal.Sequence;
+    if (Signal.MessageId == InteractionReply || Signal.MessageId == InteractionEvent)
+        return ApplyInteraction(Signal);
 
     // Room broadcasts must not consume a pending local request.
     if (Signal.MessageId == JoinRoom + 2 && !Signal.RequestId && PlayerId != INDEX_NONE)

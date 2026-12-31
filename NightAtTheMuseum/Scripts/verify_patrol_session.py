@@ -56,7 +56,9 @@ def session_checks(pawn,controls,gear,item,key,check,rooms):
         key(button,False)
         yield .06
 
-    def record_session(req): sent.append(req.copy())
+    def record_session(req):
+        sent.append(req.copy())
+        if req.message_id==0x0221: items.append(req.copy())
     def record_gear(req): equipment.append(req.copy())
     def record_item(req): items.append(req.copy())
     listeners = [(session.get_editor_property('on_session_request'),record_session),
@@ -219,6 +221,14 @@ def session_checks(pawn,controls,gear,item,key,check,rooms):
             confirm(request(action.START,0x0131))
             confirm(request(action.LOAD_COMPLETE,0x0141))
             yield from boundary_checks(pawn,controls,gear,key,check,rooms,items)
+            if player==0:
+                # Only the room transport is bound for this pass.
+                direct = gear.get_editor_property('on_interaction_request')
+                direct.remove_callable(record_item)
+                try:
+                    yield from ownership_checks(pawn,controls,gear,item,join,receive,press,key,check,items,equipment)
+                finally:
+                    direct.add_callable(record_item)
             confirm(request(action.LEAVE,0x0111))
     finally:
         for k in held+['S']: key(k,False)
@@ -472,6 +482,110 @@ def reentry_checks(pawn,controls,player,request,receive,confirm,key,check):
           speed=pawn.get_velocity().y)
     confirm(request(action.LEAVE,0x0111))
     check('reentry_left_clean',count()==1 and not find(41) and not find(82) and not find(player))
+
+
+def ownership_checks(pawn,controls,gear,item,join,receive,press,key,check,items,equipment):
+    session = controls.get_patrol_session()
+    player = session.get_editor_property('player_id')
+    pc = pawn.get_controller()
+    camera = u.GameplayStatics.get_player_camera_manager(pawn.get_world(),0)
+    origin = item.get_actor_location()
+    action = u.PatrolInteractionAction
+    used = []
+    def on_use(actor): used.append(actor)
+    def owner(expected):
+        holders = [pid for pid in ROOM_IDS if session.find_held_item(pid)==item]
+        return (holders==([] if expected is None else [expected]) and
+                gear.get_editor_property('held_item')==(item if expected==player else None) and
+                item.get_editor_property('hidden')==(expected is not None) and
+                item.get_actor_enable_collision()==(expected is None))
+    def signal(req,code=0x0223,**overrides):
+        fields = dict(message_id=code,request_id=req.request_id,player_id=req.player_id,
+                      action=req.action,target_id=req.target_id)
+        fields.update(overrides)
+        return receive(join,**fields)
+    def distance():
+        return (item.get_actor_location()-pawn.get_actor_location()).length()
+    def walk(button):
+        key(button,True)
+        yield .3
+        key(button,False)
+        yield .25
+        for _ in range(5):
+            pc.set_control_rotation(u.MathLibrary.find_look_at_rotation(camera.get_camera_location(),origin))
+            yield 0
+    def send(button,kind):
+        before = len(items)
+        yield from press(button)
+        assert len(items)==before+1
+        req = items[-1]
+        assert req.message_id==0x0221 and req.player_id==player and req.connection_id==join.connection_id
+        assert str(req.target_id)=='Patrol.Id.Security' and req.action==kind
+        return req
+
+    listener = gear.get_editor_property('on_item_used')
+    listener.add_callable(on_use)
+    try:
+        pawn.set_actor_location(u.Vector(origin.x+265,origin.y,pawn.get_actor_location().z),False,True)
+        pc.set_control_rotation(u.Rotator(yaw=180,pitch=-15))
+        yield .2
+        before = len(items)
+        yield from press('E')
+        check('item_too_far',distance()>235 and len(items)==before and owner(None),distance=distance())
+        yield from walk('W')
+        first = yield from send('E',action.GRAB)
+        yield from walk('S')
+        assert distance()>235 and signal(first,0x0222,approved=False)
+        check('item_range_rejected',owner(None) and not signal(first),distance=distance())
+        yield from walk('W')
+        grab = yield from send('E',action.GRAB)
+        assert not signal(grab,connection_id=join.connection_id-1)
+        assert not signal(grab,target_id='Patrol.Id.Shield') and not signal(grab,action=action.DROP)
+        assert not signal(grab,0x0222,player_id=73) and signal(grab,0x0222)
+        check('item_waits_for_event',owner(None) and distance()<=235,distance=distance())
+        assert signal(grab) and not signal(grab)
+        check('item_grabbed',owner(player) and not signal(grab,player_id=41),player=player)
+        yield from press('Three')
+        assert gear.resolve_equipment_request(equipment[-1],True)
+        yield .45
+        use = yield from send('LeftMouseButton',action.USE)
+        assert signal(use,0x0222) and not used and signal(use)
+        check('item_used_once',not signal(use) and used==[item] and owner(player))
+        drop = yield from send('Q',action.DROP)
+        assert signal(drop,0x0222,approved=False) and owner(player)
+        retry = yield from send('Q',action.DROP)
+        assert not signal(drop) and signal(retry,0x0222) and owner(player)
+        point = origin+u.Vector(0,-12,0)
+        assert signal(retry,drop_location=point) and not signal(retry,drop_location=origin)
+        check('item_dropped',owner(None) and (item.get_actor_location()-point).length()<.01)
+
+        # A peer wins while we are waiting for the same target. IDs are per player.
+        item.set_actor_location(origin,False,True)
+        yield .1
+        pending = yield from send('E',action.GRAB)
+        assert signal(pending,player_id=41) and signal(pending,0x0222,approved=False)
+        assert not signal(pending,player_id=73) and not signal(pending,player_id=99)
+        assert not signal(pending,player_id=73,action=action.DROP)
+        check('item_peer_wins',owner(41) and not controls.find_grab_target())
+        assert signal(pending,player_id=41,request_id=pending.request_id+1,action=action.USE)
+        assert not signal(pending,player_id=41,request_id=pending.request_id+2,action=action.DROP,
+                          target_id='Patrol.Grabbable',drop_location=point)
+        assert not signal(pending,player_id=41,request_id=pending.request_id+2,action=action.DROP,
+                          target_id='Patrol.Id.Spear',drop_location=point)
+        check('item_wrong_id_ignored',owner(41) and (item.get_actor_location()-origin).length()<.01)
+        assert signal(pending,player_id=41,request_id=pending.request_id+2,action=action.DROP,drop_location=point)
+        check('item_peer_drop',not signal(pending,player_id=41) and owner(None) and used==[item] and
+              (item.get_actor_location()-point).length()<.01)
+        assert signal(pending,player_id=73)
+        assert receive(join,message_id=0x0113,request_id=0,player_id=73)
+        check('item_peer_left',owner(None) and not session.find_room_character(73))
+        assert signal(pending,player_id=41,request_id=pending.request_id+3)
+        me = u.PatrolRoomMember(player,pawn.get_actor_location(),180)
+        assert receive(join,2,request_id=0,members=[me])
+        check('item_peer_removed_by_roster',owner(None) and not session.find_room_character(41))
+    finally:
+        listener.remove_callable(on_use)
+        item.set_actor_location(origin,False,True)
 
 
 def boundary_checks(pawn,controls,gear,key,check,rooms,requests):

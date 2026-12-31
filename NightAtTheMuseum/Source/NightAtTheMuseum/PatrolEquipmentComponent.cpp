@@ -117,7 +117,7 @@ void UPatrolEquipmentComponent::SetCarryingBone(bool bCarrying)
     if (DisplayedHandSlot == 3) SwitchDisplayedEquipment();
 }
 
-const UPatrolSessionSubsystem* UPatrolEquipmentComponent::GetSession() const
+UPatrolSessionSubsystem* UPatrolEquipmentComponent::GetSession() const
 {
     const auto* PC = Character ? Cast<APlayerController>(Character->GetController()) : nullptr;
     const auto* Input = PC ? Cast<UPatrolPlayerInput>(PC->PlayerInput) : nullptr;
@@ -141,11 +141,7 @@ void UPatrolEquipmentComponent::CancelPendingInput(bool bClearHeldItem)
     PendingSelectionId = 0;
     if (bClearHeldItem)
     {
-        if (IsValid(HeldItem))
-        {
-            HeldItem->SetActorHiddenInGame(false);
-            HeldItem->SetActorEnableCollision(true);
-        }
+        if (IsValid(HeldItem)) SetItemHeld(*HeldItem, false);
         HeldItem = nullptr;
     }
 }
@@ -218,7 +214,7 @@ bool UPatrolEquipmentComponent::ResolveEquipmentRequest(FPatrolEquipmentRequest 
 
 void UPatrolEquipmentComponent::RequestInteraction(EPatrolInteractionAction Action)
 {
-    if (!OnInteractionRequest.IsBound() || PendingTarget.IsValid() || IsManualInUse()) return;
+    if (PendingTarget.IsValid() || IsManualInUse()) return;
     const int32 PlayerId = GetInteractionPlayerId();
     if (PlayerId == INDEX_NONE) return;
 
@@ -241,19 +237,36 @@ void UPatrolEquipmentComponent::RequestInteraction(EPatrolInteractionAction Acti
     if (!Id) return;
 
     PendingTarget = Target;
-    const auto* Session = GetSession();
-    PendingInteraction = {NextRequestId++, PlayerId, *Id, Action, Session ? Session->ConnectionId : 0};
-    OnInteractionRequest.Broadcast(PendingInteraction);
+    auto* Session = GetSession();
+    PendingInteraction = {0, PlayerId, *Id, Action, Session ? Session->ConnectionId : 0};
+    // Explicit item responders own the request. Otherwise use the room connection.
+    if (OnInteractionRequest.IsBound())
+    {
+        PendingInteraction.RequestId = NextRequestId++;
+        OnInteractionRequest.Broadcast(PendingInteraction);
+    }
+    else if (!Session || !Session->SendInteractionRequest(PendingInteraction))
+        PendingTarget.Reset();
+}
+
+bool UPatrolEquipmentComponent::MatchesPendingInteraction(const FPatrolInteractionRequest& Request) const
+{
+    return PendingTarget.IsValid() && Request.ConnectionId == PendingInteraction.ConnectionId &&
+        Request.RequestId == PendingInteraction.RequestId && Request.PlayerId == PendingInteraction.PlayerId &&
+        Request.TargetId == PendingInteraction.TargetId && Request.Action == PendingInteraction.Action;
+}
+
+void UPatrolEquipmentComponent::SetItemHeld(AActor& Item, bool bHeld)
+{
+    Item.SetActorEnableCollision(!bHeld);
+    Item.SetActorHiddenInGame(bHeld);
 }
 
 bool UPatrolEquipmentComponent::ResolveInteractionRequest(FPatrolInteractionRequest Request, bool bApproved,
     FVector DropLocation)
 {
+    if (!MatchesPendingInteraction(Request)) return false;
     AActor* Target = PendingTarget.Get();
-    if (!Target || Request.ConnectionId != PendingInteraction.ConnectionId ||
-        Request.RequestId != PendingInteraction.RequestId || Request.PlayerId != PendingInteraction.PlayerId
-        || Request.TargetId != PendingInteraction.TargetId || Request.Action != PendingInteraction.Action) return false;
-
     PendingTarget.Reset();
     if (GetInteractionPlayerId() != Request.PlayerId) return false;
     if (!bApproved) return true;
@@ -261,17 +274,16 @@ bool UPatrolEquipmentComponent::ResolveInteractionRequest(FPatrolInteractionRequ
     switch (Request.Action)
     {
     case EPatrolInteractionAction::Grab:
+        if (Target->IsHidden()) return false;
         HeldItem = Target;
-        Target->SetActorEnableCollision(false);
-        Target->SetActorHiddenInGame(true);
+        SetItemHeld(*Target, true);
         break;
     case EPatrolInteractionAction::Use:
         OnItemUsed.Broadcast(Target);
         break;
     case EPatrolInteractionAction::Drop:
-        if (!Target->SetActorLocation(DropLocation)) return false;
-        Target->SetActorHiddenInGame(false);
-        Target->SetActorEnableCollision(true);
+        if (DropLocation.ContainsNaN() || !Target->SetActorLocation(DropLocation)) return false;
+        SetItemHeld(*Target, false);
         HeldItem = nullptr;
         break;
     }

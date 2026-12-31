@@ -146,6 +146,9 @@ public:
     UFUNCTION(BlueprintCallable, Category="Patrol")
     bool ResolveInteractionRequest(FPatrolInteractionRequest Request, bool bApproved, FVector DropLocation);
 
+    bool MatchesPendingInteraction(const FPatrolInteractionRequest& Request) const;
+    static void SetItemHeld(AActor& Item, bool bHeld);
+
 private:
     enum class EEquipmentTransition : uint8
     {
@@ -154,7 +157,7 @@ private:
         Equipping
     };
 
-    const UPatrolSessionSubsystem* GetSession() const;
+    UPatrolSessionSubsystem* GetSession() const;
     int32 GetInteractionPlayerId() const;
     void RequestEquipment(int32 TargetId, EPatrolEquipmentAction Action);
     int64 NextRequestId = 1;

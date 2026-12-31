@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Subsystems/LocalPlayerSubsystem.h"
+#include "PatrolEquipmentComponent.h"
 #include "PatrolSessionSubsystem.generated.h"
 
 class ACharacter;
@@ -44,6 +45,10 @@ struct NIGHTATTHEMUSEUM_API FPatrolSessionSignal
     UPROPERTY(BlueprintReadWrite, Category="Patrol") bool bApproved = false;
     // 0x0103 only. Full membership including self. Spawn poses never correct live movement.
     UPROPERTY(BlueprintReadWrite, Category="Patrol") TArray<FPatrolRoomMember> Members;
+    // 0x0222 reply / 0x0223 room event. The latter supplies the approved drop point.
+    UPROPERTY(BlueprintReadWrite, Category="Patrol") FName TargetId;
+    UPROPERTY(BlueprintReadWrite, Category="Patrol") EPatrolInteractionAction Action = EPatrolInteractionAction::Grab;
+    UPROPERTY(BlueprintReadWrite, Category="Patrol") FVector DropLocation = FVector::ZeroVector;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPatrolSessionRequested, FPatrolSessionSignal, Request);
@@ -65,12 +70,17 @@ public:
     UFUNCTION(BlueprintPure, Category="Patrol")
     ACharacter* FindRoomCharacter(int32 Id) const;
 
+    UFUNCTION(BlueprintPure, Category="Patrol")
+    AActor* FindHeldItem(int32 Id) const;
+
     const TMap<int32, TWeakObjectPtr<ACharacter>>& GetRemoteCharacters() const { return RemoteCharacters; }
 
     virtual void Deinitialize() override;
 
     UFUNCTION(BlueprintCallable, Category="Patrol")
     bool RequestSession(EPatrolSessionAction Action, bool bReady = false);
+
+    bool SendInteractionRequest(FPatrolInteractionRequest& Request);
 
     UFUNCTION(BlueprintCallable, Category="Patrol")
     bool ReceiveSessionSignal(FPatrolSessionSignal Signal);
@@ -83,7 +93,16 @@ private:
     bool ApplyRoomMembers(int32 LocalId, const TArray<FPatrolRoomMember>& Members);
     bool RemoveRemoteCharacter(int32 Id);
     void ClearRemoteCharacters();
+    bool ApplyInteraction(const FPatrolSessionSignal& Signal);
+    void ReleaseRemoteItem(int32 Id);
 
+    struct FRemoteInteraction
+    {
+        TWeakObjectPtr<AActor> Item;
+        FName TargetId;
+        int64 LastRequestId = 0;
+    };
+    TMap<int32, FRemoteInteraction> RemoteInteractions;
     TMap<int32, TWeakObjectPtr<ACharacter>> RemoteCharacters;
     FPatrolSessionSignal Pending;
     int64 NextRequestId = 1;
