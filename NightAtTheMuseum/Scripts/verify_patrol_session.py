@@ -99,13 +99,23 @@ def session_checks(pawn,controls,gear,item,key,check,rooms):
         phase('ready_ack_only',state.LOBBY)
         assert receive(ready,2)
         phase('ready',state.READY)
-        confirm(request(action.SET_READY,0x0121))
+        key('W',True)
+        key('E',True)
+        cancel = request(action.SET_READY,0x0121)
+        assert receive(cancel) and not session.request_session(action.START)
+        assert not receive(cancel,message_id=0x0133,request_id=0)
+        yield .08
+        key('E',False)
+        assert receive(cancel,2)
         phase('ready_cancelled',state.LOBBY)
+        yield .1
+        idle('cancel_with_held_move_and_grab_tap')
         confirm(request(action.SET_READY,0x0121,True))
         start = request(action.START,0x0131)
         assert receive(start,approved=False) and not receive(start,2)
         phase('start_rejected',state.READY)
-        for k in held: key(k,True)
+        for k in held:
+            if k!='W': key(k,True)
         yield .3
         idle('held_during_ready')
         start = request(action.START,0x0131)
@@ -122,13 +132,20 @@ def session_checks(pawn,controls,gear,item,key,check,rooms):
         idle('held_during_loading')
         assert receive(load,2) and not receive(load,2)
         phase('playing',state.PLAYING)
+        pc = pawn.get_controller()
+        for button in ('W','E','SpaceBar'):
+            u.SystemLibrary.execute_console_command(pawn.get_world(),'Patrol.TestKey '+button+' repeat',pc)
         yield .25
         idle('no_buffered_input')
         for k in held: key(k,False)
         yield .15
         idle('no_action_on_release')
         assert controls.find_grab_target()==item
-        yield from press('E')
+        key('E',True)
+        key('E',False)
+        yield .1
+        check('fresh_quick_grab_once',len(items)==1 and items[0].action==u.PatrolInteractionAction.GRAB,
+              requests=len(items))
         first, = items
         assert first.player_id==player and first.connection_id==join.connection_id
         assert str(first.target_id)=='Patrol.Id.Security'
@@ -171,10 +188,33 @@ def session_checks(pawn,controls,gear,item,key,check,rooms):
         confirm(request(action.SET_READY,0x0121,True))
         assert receive(start,2,connection_id=again.connection_id,request_id=0)
         phase('another_player_started',state.LOADING)
+        key('W',True)
+        key('LeftShift',True)
+        yield from press('E')
+        idle('loading_grab_tap')
         confirm(request(action.LOAD_COMPLETE,0x0141))
         assert not resolve(old_drop,True,origin) and not gear.resolve_equipment_request(old_click,True)
         assert not receive(leave,2)
         phase('rejoined_same_id',state.PLAYING)
+        yield .1
+        idle('remote_start_no_buffered_input')
+        # Release a blocked press and press again before the next input tick.
+        for button in ('W','LeftShift'):
+            key(button,False)
+            key(button,True)
+        yield .2
+        intent = controls.get_editor_property('movement_request')
+        check('same_frame_repress_sprints',intent.sprint and intent.world_input.x<-.9 and
+              pawn.get_velocity().x<-150 and not items,speed=pawn.get_velocity().length())
+        key('W',False)
+        key('LeftShift',False)
+        yield .25
+        idle('repressed_keys_stop')
+        # A valid quick tap must still process its own release.
+        key('W',True)
+        key('W',False)
+        yield .2
+        idle('same_frame_tap_does_not_stick')
         controls.set_movement_response(sprint,join.connection_id)
         yield .3
         idle('old_movement_ignored')

@@ -7,14 +7,14 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
 static FAutoConsoleCommandWithWorldAndArgs PatrolValidationKey(
-    TEXT("Patrol.TestKey"), TEXT("Inject a key press/release into the PIE player's normal input pipeline."),
+    TEXT("Patrol.TestKey"), TEXT("Inject a key down, repeat or up into the PIE player's normal input pipeline."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (!World || Args.Num() != 2 || !World->IsGameWorld()) return;
         if (APlayerController* PC = World->GetFirstPlayerController())
         {
-            const bool bPressed = Args[1] == TEXT("down");
-            PC->InputKey(FInputKeyEventArgs::CreateSimulated(FKey(*Args[0]), bPressed ? IE_Pressed : IE_Released, bPressed ? 1.f : 0.f, -1,
+            const EInputEvent Event = Args[1] == TEXT("repeat") ? IE_Repeat : Args[1] == TEXT("down") ? IE_Pressed : IE_Released;
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(FKey(*Args[0]), Event, Event == IE_Released ? 0.f : 1.f, -1,
                 IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(PC->GetPlatformUserId())));
         }
     }));

@@ -43,6 +43,13 @@ bool UPatrolPlayerInput::InputKey(const FInputKeyEventArgs& Params)
     {
         if (Params.Event != IE_Released && !AllowsGameplay()) return true;
         if (Params.Event == IE_Repeat && !IsPressed(Key)) return true;
+        if (Params.Event == IE_Released && !Key.IsAnalog())
+        {
+            // An unmatched release cancels a fresh press in the same frame.
+            // Keep releases for accepted presses, including quick taps still queued this frame.
+            const FKeyState* State = GetKeyState(Key);
+            if (!State || (!State->bDown && State->EventAccumulator[IE_Pressed].IsEmpty())) return true;
+        }
     }
     return Super::InputKey(Params);
 }
