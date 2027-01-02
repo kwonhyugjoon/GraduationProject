@@ -137,7 +137,10 @@ void UPatrolEquipmentComponent::CancelPendingInput(bool bClearHeldItem)
     bSprinting = false;
     bManualReading = false;
     PendingRequests.Reset();
-    PendingTarget.Reset();
+    // A leave request can be rejected. Keep in-flight ownership changes until
+    // the server resolves them or the connection actually closes.
+    if (bClearHeldItem || bIncapacitated || PendingInteraction.Action == EPatrolInteractionAction::Use)
+        PendingTarget.Reset();
     PendingSelectionId = 0;
     if (bClearHeldItem)
     {

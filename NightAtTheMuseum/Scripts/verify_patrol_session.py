@@ -266,7 +266,7 @@ def session_checks(pawn,controls,gear,item,key,check,rooms):
                 direct = gear.get_editor_property('on_interaction_request')
                 direct.remove_callable(record_item)
                 try:
-                    yield from ownership_checks(pawn,controls,gear,item,join,receive,press,key,check,items,equipment)
+                    yield from ownership_checks(pawn,controls,gear,item,join,request,receive,confirm,press,key,check,items,equipment)
                 finally:
                     direct.add_callable(record_item)
             confirm(request(action.LEAVE,0x0111))
@@ -524,7 +524,7 @@ def reentry_checks(pawn,controls,player,request,receive,confirm,key,check):
     check('reentry_left_clean',count()==1 and not find(41) and not find(82) and not find(player))
 
 
-def ownership_checks(pawn,controls,gear,item,join,receive,press,key,check,items,equipment):
+def ownership_checks(pawn,controls,gear,item,join,request,receive,confirm,press,key,check,items,equipment):
     session = controls.get_patrol_session()
     player = session.get_editor_property('player_id')
     pc = pawn.get_controller()
@@ -623,6 +623,44 @@ def ownership_checks(pawn,controls,gear,item,join,receive,press,key,check,items,
         me = u.PatrolRoomMember(player,pawn.get_actor_location(),180)
         assert receive(join,2,request_id=0,members=[me])
         check('item_peer_removed_by_roster',owner(None) and not session.find_room_character(41))
+
+        # A pending leave stops new input, but ownership can still change before a refusal.
+        room = u.PatrolSessionAction
+        item.set_actor_location(origin,False,True)
+        yield .1
+        for order in ('refusal_first','event_first','approval_first'):
+            for button,kind,holder in [('E',action.GRAB,player),('Q',action.DROP,None)]:
+                req = yield from send(button,kind)
+                if order=='approval_first': assert signal(req,0x0222)
+                leave = request(room.LEAVE,0x0111)
+                assert not session.allows_gameplay()
+                if order=='refusal_first': assert receive(leave,approved=False)
+                if order!='approval_first': assert signal(req,0x0222)
+                assert signal(req,drop_location=origin) and not signal(req,drop_location=point)
+                if order!='refusal_first': assert receive(leave,approved=False)
+                check('item_leave_'+button+'_'+order,session.allows_gameplay() and owner(holder)
+                      and (item.get_actor_location()-origin).length()<.01,request=req.request_id,
+                      offset_cm=(item.get_actor_location()-origin).length())
+
+        # A confirmed exit must still clear the old holder and any pending drop.
+        grab = yield from send('E',action.GRAB)
+        assert signal(grab,0x0222) and signal(grab)
+        late = yield from send('Q',action.DROP)
+        assert signal(late,0x0222)
+        confirm(request(room.LEAVE,0x0111))
+        check('item_left_with_pending_drop',owner(None) and not session.find_room_character(player))
+        join = request(room.JOIN,0x0101)
+        assert receive(join) and receive(join,2,members=[me])
+        confirm(request(room.SET_READY,0x0121,True))
+        confirm(request(room.START,0x0131))
+        confirm(request(room.LOAD_COMPLETE,0x0141))
+        for _ in range(5):
+            pc.set_control_rotation(u.MathLibrary.find_look_at_rotation(camera.get_camera_location(),origin))
+            yield 0
+        grab = yield from send('E',action.GRAB)
+        assert signal(grab,0x0222) and signal(grab)
+        check('item_rejoin_ignores_old_drop',not receive(late,2,drop_location=point) and owner(player)
+              and (item.get_actor_location()-origin).length()<.01,connection=join.connection_id)
     finally:
         listener.remove_callable(on_use)
         item.set_actor_location(origin,False,True)
